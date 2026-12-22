@@ -17,9 +17,9 @@ import app.taproom.core.StClient;
 import app.taproom.core.StException;
 
 public class ConnectActivity extends Activity {
-    private EditText address, account, password, basicUser, basicPassword;
-    private LinearLayout signIn, basic;
-    private TextView connect, status, showSignIn, showBasic;
+    private EditText address, account, password, basicUser, basicPassword, accessId, accessSecret;
+    private LinearLayout signIn, basic, access;
+    private TextView connect, status, showSignIn, showBasic, showAccess;
     private boolean trying;
 
     @Override protected void onCreate(Bundle state) {
@@ -29,7 +29,7 @@ public class ConnectActivity extends Activity {
         LinearLayout page = Ui.column(this);
         page.setPadding(pad, Ui.dp(this, 48), pad, pad);
         page.addView(Ui.title(this, "Connect to SillyTavern", 28));
-        TextView intro = Ui.text(this, "Enter the address you open on your computer, with the computer's network IP in place of 127.0.0.1.", 16, Ui.MUTED);
+        TextView intro = Ui.text(this, "Enter the address you open on your computer, with the computer's network IP in place of 127.0.0.1. For Cloudflare, enter your web address.", 16, Ui.MUTED);
         intro.setPadding(0, gap, 0, pad);
         page.addView(intro);
 
@@ -55,6 +55,15 @@ public class ConnectActivity extends Activity {
         add(basic, "Basic auth name", basicUser);
         add(basic, "Basic auth password", basicPassword);
         showBasic = section(page, "My server uses basic auth", basic, v.get("basicUser").isEmpty());
+
+        accessId = Ui.field(this, "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        accessSecret = Ui.field(this, "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        accessId.setText(v.get("accessId"));
+        accessSecret.setText(v.secret("accessSecret"));
+        access = Ui.column(this);
+        add(access, "Service token: Client ID", accessId);
+        add(access, "Service token: Client Secret", accessSecret);
+        showAccess = section(page, "My server is behind Cloudflare Access", access, v.get("accessId").isEmpty());
 
         status = Ui.text(this, "", 15, Ui.ERROR);
         status.setPadding(0, gap, 0, gap);
@@ -104,8 +113,8 @@ public class ConnectActivity extends Activity {
         Ui.hideKeyboard(this);
         connect.setText("Connecting…");
         status.setVisibility(View.GONE);
-        final String a = account.getText().toString().trim(), p = password.getText().toString(), bu = basicUser.getText().toString().trim(), bp = basicPassword.getText().toString();
-        final StClient client = new StClient(address.getText().toString(), bu, bp, a, p);
+        final String a = account.getText().toString().trim(), p = password.getText().toString(), bu = basicUser.getText().toString().trim(), bp = basicPassword.getText().toString(), ci = accessId.getText().toString().trim(), cs = accessSecret.getText().toString().trim();
+        final StClient client = new StClient(address.getText().toString(), bu, bp, a, p, ci, cs);
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 IOException failed = null;
@@ -121,7 +130,8 @@ public class ConnectActivity extends Activity {
                         v.put("address", client.base());
                         v.put("account", a);
                         v.put("basicUser", bu);
-                        boolean saved = v.putSecret("password", p) & v.putSecret("basicPassword", bp);
+                        v.put("accessId", ci);
+                        boolean saved = v.putSecret("password", p) & v.putSecret("basicPassword", bp) & v.putSecret("accessSecret", cs);
                         if (!saved) Toast.makeText(ConnectActivity.this, "This phone couldn't store the password safely, so you'll need to enter it again next time.", Toast.LENGTH_LONG).show();
                         App.use(client);
                         startActivity(new Intent(ConnectActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("reload", true));
@@ -136,6 +146,7 @@ public class ConnectActivity extends Activity {
         int kind = e instanceof StException ? ((StException) e).kind : 0;
         if (kind == StException.NEED_LOGIN) reveal(showSignIn, signIn);
         if (kind == StException.NEED_BASIC) reveal(showBasic, basic);
+        if (kind == StException.NEED_ACCESS) reveal(showAccess, access);
         status.setText(Ui.message(e));
         status.setVisibility(View.VISIBLE);
     }

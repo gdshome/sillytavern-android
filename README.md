@@ -17,7 +17,11 @@ Version 1.3 adds an app lock: the phone's own screen lock or a separate PIN. It 
 3. Restart SillyTavern. If the computer has a firewall, allow port 8000.
 4. In the app, enter `http://<computer's IP>:8000`.
 
-Don't open the port to the internet. Away from home, use a VPN such as Tailscale or WireGuard.
+Don't open the port to the internet. Away from home, use a VPN such as Tailscale, or a named Cloudflare Tunnel with Cloudflare Access in front of it.
+
+### Cloudflare Tunnel
+
+With cloudflared on the same computer: `listen: false`, `whitelistMode: true`, `enableForwardedWhitelist: false`, `enableUserAccounts: true` with a password on every account. In Access, add an Allow policy for your own email and a Service Auth policy for a service token. Enter the token in the app under "My server is behind Cloudflare Access". Quick Tunnels (trycloudflare.com) don't stream replies.
 
 ## What it uses from SillyTavern
 

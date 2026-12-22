@@ -54,13 +54,22 @@ public class StClient {
 
     private volatile String base;
     private final String basicAuth;
+    private final String accessId, accessSecret;
     private final String handle;
     private final String password;
     private final Map<String, String> cookies = new LinkedHashMap<String, String>();
     private volatile String token = "";
 
     public StClient(String address, String basicUser, String basicPassword, String handle, String password) {
-        this.base = normalize(address);
+        this(address, basicUser, basicPassword, handle, password, "", "");
+    }
+
+    /** accessId and accessSecret are a Cloudflare Access service token, for servers behind Cloudflare. */
+    public StClient(String address, String basicUser, String basicPassword, String handle, String password, String accessId, String accessSecret) {
+        this.accessId = bare(accessId);
+        this.accessSecret = bare(accessSecret);
+        String a = address == null ? "" : address.trim();
+        this.base = normalize(!this.accessId.isEmpty() && !a.isEmpty() && !a.contains("://") ? "https://" + a : a);
         this.basicAuth = basicUser == null || basicUser.isEmpty() ? null
                 : "Basic " + base64((basicUser + ":" + (basicPassword == null ? "" : basicPassword)));
         this.handle = handle == null ? "" : handle.trim();
@@ -69,10 +78,21 @@ public class StClient {
 
     public String base() { return base; }
 
+    /** Cloudflare's page copies a token together with its header name. */
+    private static String bare(String s) { return s == null ? "" : s.replaceFirst("(?i)^\\s*cf-access-client-(id|secret)\\s*:", "").trim(); }
+
+    /** A plain web address such as tavern.example.com. Home addresses have a number, a port or a local ending. */
+    private static boolean onTheWeb(String a) {
+        String host = a.split("/", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        if (host.contains(":") || !host.contains(".") || !host.matches(".*[a-z].*")) return false;
+        for (String end : new String[]{".local", ".lan", ".home", ".internal", ".arpa", ".ts.net"}) if (host.endsWith(end)) return false;
+        return true;
+    }
+
     public static String normalize(String address) {
         String a = address == null ? "" : address.trim();
         if (a.isEmpty()) return "";
-        if (!a.regionMatches(true, 0, "http://", 0, 7) && !a.regionMatches(true, 0, "https://", 0, 8)) a = "http://" + a;
+        if (!a.regionMatches(true, 0, "http://", 0, 7) && !a.regionMatches(true, 0, "https://", 0, 8)) a = (onTheWeb(a) ? "https://" : "http://") + a;
         int hash = a.indexOf('#');
         if (hash >= 0) a = a.substring(0, hash);
         int query = a.indexOf('?');
@@ -114,6 +134,10 @@ public class StClient {
                 if (at > 0 && r.location.startsWith("https://") && sameHost(r.location, base)) { base = r.location.substring(0, at); continue; }
             }
             if (r.code == 401) throw new StException(StException.NEED_BASIC, "The server asks for its basic-auth name and password.");
+            if (r.code == 403 && r.cloudflare) {
+                if (r.text().toLowerCase(java.util.Locale.ROOT).contains("whitelist")) throw new StException(StException.BLOCKED, "SillyTavern's whitelist is blocking visitors that come through Cloudflare. In config.yaml, set enableForwardedWhitelist to false and restart SillyTavern.");
+                throw accessRefused();
+            }
             if (r.code == 403) throw new StException(StException.BLOCKED, "SillyTavern is blocking this phone. On the computer, add the phone's IP address to the whitelist in config.yaml and restart SillyTavern.");
             if (r.code != 200) throw new StException("No SillyTavern server at this address (error " + r.code + ").");
             try {
@@ -123,6 +147,21 @@ public class StClient {
                 throw new StException("Something answered at this address, but it isn't SillyTavern.");
             }
         }
+    }
+
+    private StException accessRefused() {
+        return new StException(StException.NEED_ACCESS, accessId.isEmpty() ? "This address is protected by Cloudflare Access. Enter a service token for the app."
+                : "Cloudflare Access didn't accept the service token. Check both parts, and that the application has a policy with the action Service Auth for this token.");
+    }
+
+    /** Recognises answers that come from Cloudflare itself instead of SillyTavern. */
+    private void fromCloudflare(HttpURLConnection c, int code) throws IOException {
+        String to = c.getHeaderField("Location");
+        if (code >= 300 && code < 400 && to != null && (to.contains("cloudflareaccess.com") || to.contains("/cdn-cgi/access/"))) throw accessRefused();
+        if (c.getHeaderField("CF-Ray") == null) return;
+        if ("challenge".equalsIgnoreCase(c.getHeaderField("cf-mitigated"))) throw new StException("Cloudflare's bot check is stopping the app. In Cloudflare, turn off Bot Fight Mode or add a rule that skips it for this address.");
+        if (code == 524) throw new StException("Cloudflare stopped waiting because the reply took too long to start. Turn on streaming in SillyTavern, or use a faster model.");
+        if (code == 502 || code == 503 || code == 521 || code == 522 || code == 523 || code == 530) throw new StException("Cloudflare can't reach SillyTavern. Check that SillyTavern and cloudflared are both running on the computer.");
     }
 
     private static boolean sameHost(String a, String b) {
@@ -186,6 +225,7 @@ public class StClient {
                 write(c, json);
                 int code = c.getResponseCode();
                 keepCookies(c);
+                fromCloudflare(c, code);
                 if (code == 403 && attempt == 0) { c.disconnect(); connect(); continue; }
                 String type = String.valueOf(c.getContentType());
                 InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
@@ -243,6 +283,7 @@ public class StClient {
         int code;
         byte[] body;
         String location;
+        boolean cloudflare;
 
         String text() {
             try { return new String(body, "UTF-8"); } catch (IOException e) { throw new IllegalStateException(e); }
@@ -257,6 +298,8 @@ public class StClient {
             Reply r = new Reply();
             r.code = c.getResponseCode();
             keepCookies(c);
+            fromCloudflare(c, r.code);
+            r.cloudflare = c.getHeaderField("CF-Ray") != null;
             r.location = c.getHeaderField("Location");
             InputStream in = r.code >= 400 ? c.getErrorStream() : c.getInputStream();
             r.body = in == null ? new byte[0] : readAll(in);
@@ -279,6 +322,12 @@ public class StClient {
         // Node closes idle connections after seconds. A POST sent into a closed one would fail and can't be repeated safely.
         c.setRequestProperty("Connection", "close");
         if (basicAuth != null) c.setRequestProperty("Authorization", basicAuth);
+        if (!accessId.isEmpty()) {
+            // The secret must never travel unencrypted.
+            if (!base.startsWith("https://")) throw new StException("With Cloudflare Access, the address has to start with https://.");
+            c.setRequestProperty("CF-Access-Client-Id", accessId);
+            c.setRequestProperty("CF-Access-Client-Secret", accessSecret);
+        }
         if (!token.isEmpty()) c.setRequestProperty("X-CSRF-Token", token);
         String cookie = cookieHeader();
         if (!cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);

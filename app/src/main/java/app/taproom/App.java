@@ -33,7 +33,7 @@ public class App extends Application {
             @Override public void uncaughtException(Thread t, Throwable e) {
                 StringWriter w = new StringWriter();
                 e.printStackTrace(new PrintWriter(w));
-                String text = "Taproom 1.3, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
+                String text = "Taproom 1.4, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
                 notes().edit().putString("crash", text.length() > 6000 ? text.substring(0, 6000) : text).commit();
                 if (next != null) next.uncaughtException(t, e);
             }
@@ -51,7 +51,7 @@ public class App extends Application {
     static synchronized StClient client() {
         if (client == null) {
             Vault v = vault();
-            client = new StClient(v.get("address"), v.get("basicUser"), v.secret("basicPassword"), v.get("account"), v.secret("password"));
+            client = new StClient(v.get("address"), v.get("basicUser"), v.secret("basicPassword"), v.get("account"), v.secret("password"), v.get("accessId"), v.secret("accessSecret"));
         }
         return client;
     }
