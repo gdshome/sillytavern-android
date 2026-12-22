@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const source=fs.readFileSync('app/src/main/assets/bridge.js','utf8');
-function make({cards=[],fetcher,generating=false,select,extra={}}={}) {
+function make({cards=[],fetcher,generating=false,select,extra={},document}={}) {
     const calls=[];
     let current={characters:cards,characterId:undefined,groupId:null,
         isGenerating:()=>generating,getRequestHeaders:()=>({'Content-Type':'application/json','X-CSRF-Token':'mock-session-token'}),
@@ -12,7 +12,7 @@ function make({cards=[],fetcher,generating=false,select,extra={}}={}) {
     };
     if(select)current.selectCharacterById=select;
     const window={SillyTavern:{getContext:()=>current}};
-    const sandbox={window,fetch:async(...args)=>{calls.push(args);return fetcher(...args);},btoa,Uint8Array};
+    const sandbox={window,document,fetch:async(...args)=>{calls.push(args);return fetcher(...args);},btoa,Uint8Array};
     vm.runInNewContext(source,sandbox);
     return {api:window.TavernMobileBridge,calls,current};
 }
@@ -70,4 +70,56 @@ test('thumbnail rejects HTML, SVG, and oversized payloads',async()=>{
 test('missing context produces a login/readiness error',async()=>{
     const window={};vm.runInNewContext(source,{window});
     await assert.rejects(window.TavernMobileBridge.list(),/Sign in/);
+});
+
+test('readiness waits for a usable CSRF token and initial loading overlay',async()=>{
+    let token;
+    let visible=true;
+    const {api,calls}=make({extra:{getRequestHeaders:()=>({'X-CSRF-Token':token})},
+        document:{querySelector:()=>({getClientRects:()=>visible?[{}]:[]})},
+        fetcher:async()=>new Response('[]')});
+    assert.equal(api.ready(),false);
+    await assert.rejects(api.list(),/still initializing/);
+    assert.equal(calls.length,0);
+    token='undefined';assert.equal(api.ready(),false);
+    token='valid-session-token';assert.equal(api.ready(),false);
+    visible=false;assert.equal(api.ready(),true);
+    assert.deepEqual(data(await api.list()),[]);
+});
+test('stale session token requests a safe WebUI reload without returning private token',async()=>{
+    const {api,calls}=make({fetcher:async(url)=>{
+        if(url==='/csrf-token')return new Response(JSON.stringify({token:'never-expose-this-token'}));
+        return new Response('{}',{status:403});
+    }});
+    await assert.rejects(api.list(),err=>err.message==='SESSION_RELOAD_REQUIRED'&&!err.message.includes('never-expose'));
+    assert.deepEqual(calls.map(c=>c[0]),['/api/characters/all','/csrf-token']);
+    assert.equal(calls[1][1].credentials,'same-origin');
+    assert.equal(calls[1][1].redirect,'error');
+    assert.equal(calls[1][1].cache,'no-store');
+});
+test('transient 403 with a synchronized token is retried exactly once',async()=>{
+    let requests=0;
+    const {api,calls}=make({fetcher:async(url)=>{
+        if(url==='/csrf-token')return new Response(JSON.stringify({token:'mock-session-token'}));
+        return ++requests===1?new Response('{}',{status:403}):new Response(JSON.stringify([{avatar:'name.png',name:'Name'}]));
+    }});
+    assert.equal(data(await api.list())[0].name,'Name');
+    assert.equal(requests,2);
+    assert.deepEqual(calls.map(c=>c[0]),['/api/characters/all','/csrf-token','/api/characters/all']);
+});
+test('persistent access denial is surfaced; never bypasses authentication or security',async()=>{
+    const {api,calls}=make({fetcher:async(url)=>{
+        if(url==='/csrf-token')return new Response(JSON.stringify({token:'mock-session-token'}));
+        return new Response('{}',{status:403});
+    }});
+    await assert.rejects(api.list(),/API forbidden \(HTTP 403\)/);
+    assert.equal(calls.length,3);
+    const probeForbidden=make({fetcher:async()=>new Response('{}',{status:403})});
+    await assert.rejects(probeForbidden.api.list(),/Access refused.*403/);
+    assert.equal(probeForbidden.calls.length,2);
+});
+test('no reload requested while a roleplay response is still generating',async()=>{
+    const {api}=make({generating:true,fetcher:async(url)=>url==='/csrf-token'
+        ? new Response(JSON.stringify({token:'different-token'})):new Response('{}',{status:403})});
+    await assert.rejects(api.list(),/Wait for the current reply/);
 });

@@ -1,4 +1,4 @@
-# Tavern Mobile — Android 0.1.0
+# Tavern Mobile — Android 0.1.1
 
 A separate Android front end for your existing SillyTavern instance. The first version prioritizes a **native thumbnail character library** and delegates the established chat screen to SillyTavern in an embedded browser. It does not modify your Open WebUI Android app, TrueNAS apps, Adaptive Scene Manager or databases.
 
@@ -10,6 +10,10 @@ A separate Android front end for your existing SillyTavern instance. The first v
 - Tap a character to open the existing conversation using its stable avatar filename, not a potentially changing display index.
 - An embedded same-origin SillyTavern chat screen preserves your existing settings, streaming, ASM, ComfyUI and Proactive Character Messaging UI. Native message bubbles, native push notifications, and native chat editing are **not** implemented in this version.
 - No sample characters are added to the live library. Initials are a fallback if an avatar image is missing or too large.
+
+## 0.1.1 session fix
+
+The library now waits for the WebUI's actual CSRF token and initial loading overlay instead of merely waiting for its JavaScript context. For HTTP 403, the adapter checks the same authenticated origin's CSRF-token endpoint and retries once only when the page token matches the session. A mismatch requests a WebUI reload (automatically at most once on initial connection); user-initiated Reload is also available. These changes do not disable CSRF, login or whitelist restrictions. Persistent 403 errors are reported explicitly. Do not reload during a reply.
 
 ## Connect on TrueNAS
 

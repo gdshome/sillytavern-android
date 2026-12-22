@@ -11,6 +11,22 @@
         }
         return c;
     };
+    function csrfHeader(headers) {
+        if (!headers) return null;
+        const raw = typeof headers.get === 'function' ? headers.get('X-CSRF-Token') :
+            Object.entries(headers).find(([key]) => key.toLowerCase() === 'x-csrf-token')?.[1];
+        return typeof raw === 'string' && raw.trim() && !['undefined','null'].includes(raw.trim()) ? raw : null;
+    }
+    function ready() {
+        try {
+            const c = context();
+            if (!csrfHeader(c.getRequestHeaders())) return false;
+            // ST fetches its session token before initializing settings and cards.
+            // Avoid firing an additional POST while its initial loading overlay is visible.
+            const splash = typeof document !== 'undefined' ? document.querySelector('.splash-screen') : null;
+            return !splash || splash.getClientRects().length === 0;
+        } catch { return false; }
+    }
     const safeAvatar = value => typeof value === 'string' && value.length > 0 &&
         value.length <= 512 && value !== 'none' && !/[\\/\0]/.test(value);
     const label = (value,max=160) => String(value ?? '').trim().slice(0,max);
@@ -28,12 +44,40 @@
             }));
     }
     async function list() {
-        const c = context();
-        const res = await fetch('/api/characters/all', {
-            method: 'POST', credentials: 'same-origin', redirect:'error',
-            headers: c.getRequestHeaders(), body: '{}'
-        });
-        if (!res.ok) throw new Error('Character list unavailable (HTTP '+res.status+'). Sign in and retry.');
+        context();  // Preserve a distinct sign-in error if the page is not an ST context.
+        if (!ready()) throw new Error('SillyTavern is still initializing. Wait for its web page to finish loading.');
+        const request = () => {
+            const headers = context().getRequestHeaders();
+            if (!csrfHeader(headers)) throw new Error('SillyTavern session is not ready.');
+            return fetch('/api/characters/all', {
+                method: 'POST', credentials: 'same-origin', redirect:'error', cache:'no-store',
+                headers, body: '{}'
+            });
+        };
+        let res = await request();
+        if (res.status === 403) {
+            // Ask ST for the real token attached to the existing session. Do not
+            // forge tokens, bypass the protection, or export token values to Android.
+            const probe = await fetch('/csrf-token', {
+                method: 'GET', credentials:'same-origin', redirect:'error', cache:'no-store'
+            });
+            if (probe.status === 401) throw new Error('SillyTavern login expired (HTTP 401). Sign in and retry.');
+            if (!probe.ok) throw new Error('Access refused by SillyTavern (HTTP '+probe.status+'). Check the server access and whitelist logs.');
+            const current = await probe.json().catch(()=>null);
+            const serverToken = csrfHeader({'X-CSRF-Token':current?.token});
+            if (!serverToken) throw new Error('SillyTavern did not return a usable session token. Reload the WebUI.');
+            if (serverToken !== csrfHeader(context().getRequestHeaders())) {
+                // The page and cookie session disagree; reloading ST is safer than
+                // changing its token in private module state or proceeding with stale chat state.
+                if (context().isGenerating?.()) throw new Error('SillyTavern session changed. Wait for the current reply before reloading the WebUI.');
+                throw new Error('SESSION_RELOAD_REQUIRED');
+            }
+            // Token is synchronized. Retry once only; persistent 403 remains an error.
+            res = await request();
+        }
+        if (res.status === 401) throw new Error('SillyTavern login required (HTTP 401). Sign in and retry.');
+        if (res.status === 403) throw new Error('Character API forbidden (HTTP 403). Check SillyTavern access/CSRF logs or reverse proxy.');
+        if (!res.ok) throw new Error('Character list unavailable (HTTP '+res.status+'). Check SillyTavern and retry.');
         return toCards(await res.json());
     }
     async function open(avatar) {
@@ -86,5 +130,5 @@
         for(let i=0;i<result.length;i+=8192) binary += String.fromCharCode(...result.subarray(i,i+8192));
         return btoa(binary);
     }
-    window.TavernMobileBridge = Object.freeze({ list, open, thumbnail, toCards });
+    window.TavernMobileBridge = Object.freeze({ ready, list, open, thumbnail, toCards });
 })();

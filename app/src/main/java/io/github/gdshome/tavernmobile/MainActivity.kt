@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private var grid by mutableStateOf(true)
     private var thumbnailRevision by mutableIntStateOf(0)
     private var autoDiscover = false
+    private var sessionReloadAttempted = false
     private var discovery: Job? = null
     private var requestGeneration = 0
     private val thumbnailSlots = Semaphore(3)
@@ -94,7 +95,11 @@ class MainActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     CookieManager.getInstance().flush()
                     if (autoDiscover && screen==Screen.WEB && originOf(url)==originOf(configured)) {
-                        launchRefresh(auto=true)
+                        val path=try { java.net.URI(url ?: "").path } catch(_:Exception){null}
+                        if(path=="/login"||path=="/login/"){
+                            discovery?.cancel();requestGeneration++;busy=false
+                            notice="Sign in to SillyTavern. The character library will load after login."
+                        } else launchRefresh(auto=true)
                     }
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -135,7 +140,7 @@ class MainActivity : ComponentActivity() {
     private fun connect(value:String) {
         val url = try { serverUrl(value) } catch(e:Exception) { notice=e.message ?: "Invalid server address."; return }
         discovery?.cancel(); requestGeneration++; busy=false
-        autoDiscover=true; cards=emptyList(); thumbs.evictAll(); thumbnailRevision++
+        autoDiscover=true; sessionReloadAttempted=false; cards=emptyList(); thumbs.evictAll(); thumbnailRevision++
         configured=url
         prefs.edit().putString("server",url).apply()
         screen=Screen.WEB
@@ -150,7 +155,7 @@ class MainActivity : ComponentActivity() {
         discovery?.cancel()
         val generation=++requestGeneration
         busy=true
-        if (!auto) notice="Loading characters…"
+        notice="Waiting for SillyTavern session and characters…"
         discovery=lifecycleScope.launch {
             try {
                 val api=bridge()
@@ -167,14 +172,45 @@ class MainActivity : ComponentActivity() {
                 thumbs.evictAll()
                 thumbnailRevision++
                 autoDiscover=false
+                sessionReloadAttempted=false
                 notice=""
                 screen=Screen.LIBRARY
             } catch(e: TimeoutCancellationException) {
-                if(generation==requestGeneration) notice="Sign in to SillyTavern, then tap Characters."
+                if(generation==requestGeneration) notice="SillyTavern is not ready. Wait for the WebUI, sign in if needed, then tap Characters or Reload."
             } catch(e: CancellationException) { throw e }
             catch(e: Exception) {
-                if(generation==requestGeneration) notice=e.message ?: "Could not load the character library."
+                if(generation==requestGeneration) {
+                    if(e.message=="SESSION_RELOAD_REQUIRED") {
+                        if(auto && !sessionReloadAttempted && screen==Screen.WEB) {
+                            sessionReloadAttempted=true
+                            notice="Resynchronizing SillyTavern session…"
+                            web.reload()
+                        } else {
+                            autoDiscover=false
+                            notice="SillyTavern session changed. Tap Reload, then Characters. Wait for active replies before reloading."
+                            if(screen!=Screen.WEB) screen=Screen.WEB
+                        }
+                    } else notice=e.message ?: "Could not load the character library."
+                }
             } finally { if(generation==requestGeneration) busy=false }
+        }
+    }
+
+    private fun reloadWeb() {
+        if(busy) return
+        lifecycleScope.launch {
+            try {
+                if(bridge().isGenerating()){
+                    notice="Wait for the current reply before reloading."
+                    return@launch
+                }
+                sessionReloadAttempted=false
+                autoDiscover=true
+                notice="Reloading SillyTavern…"
+                web.reload()
+            } catch(e:Exception) {
+                notice="Cannot reload the current page. Open Settings and reconnect."
+            }
         }
     }
 
@@ -249,6 +285,7 @@ class MainActivity : ComponentActivity() {
                     Surface(color=MaterialTheme.colorScheme.surface) {
                         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),horizontalArrangement=Arrangement.SpaceBetween) {
                             TextButton(enabled=!busy,onClick={launchRefresh()}){Text("‹ Characters")}
+                            TextButton(enabled=!busy,onClick={reloadWeb()}){Text("Reload")}
                             TextButton(enabled=!busy,onClick={settingsScreen()}){Text("Settings")}
                         }
                     }

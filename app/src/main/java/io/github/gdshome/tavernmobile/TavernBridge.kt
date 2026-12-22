@@ -48,16 +48,23 @@ internal class TavernBridge(private val web: WebView, private val expectedOrigin
     private val expected = JSONObject.quote(expectedOrigin)
 
     suspend fun ready() {
-        withTimeout(15_000) {
+        withTimeout(60_000) {
             while (true) {
-                val result = evaluate("""(() => location.origin === $expected &&
-                    typeof window.SillyTavern?.getContext === 'function' &&
-                    typeof window.SillyTavern.getContext()?.getRequestHeaders === 'function')()""")
+                val result = evaluate("""(() => {
+                    if(location.origin !== $expected) return false;
+                    if(!window.TavernMobileBridge) { $asset }
+                    return window.TavernMobileBridge.ready();
+                })()""")
                 if (result == "true") return@withTimeout
                 delay(300)
             }
         }
     }
+
+    suspend fun isGenerating(): Boolean = evaluate("""(() => {
+        if(location.origin!==$expected) return true;
+        return window.SillyTavern?.getContext?.()?.isGenerating?.() === true;
+    })()""") == "true"
 
     suspend fun call(method: String, argument: String? = null): Any? {
         require(method in setOf("list", "open", "thumbnail"))
