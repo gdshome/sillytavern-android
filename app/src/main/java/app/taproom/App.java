@@ -32,7 +32,7 @@ public class App extends Application {
             @Override public void uncaughtException(Thread t, Throwable e) {
                 StringWriter w = new StringWriter();
                 e.printStackTrace(new PrintWriter(w));
-                String text = "Taproom 1.0, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
+                String text = "Taproom 1.1, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
                 notes().edit().putString("crash", text.length() > 6000 ? text.substring(0, 6000) : text).commit();
                 if (next != null) next.uncaughtException(t, e);
             }
@@ -40,6 +40,8 @@ public class App extends Application {
     }
 
     static SharedPreferences notes() { return app.getSharedPreferences("notes", Context.MODE_PRIVATE); }
+
+    static java.io.File cache() { return app.getCacheDir(); }
 
     static Vault vault() { return new Vault(app); }
 
@@ -55,6 +57,6 @@ public class App extends Application {
         client = c;
         for (Session s : SESSIONS.values()) s.stop();
         SESSIONS.clear();
-        Images.clear();
+        Images.forget();
     }
 }

@@ -5,64 +5,122 @@ import android.graphics.BitmapFactory;
 import android.util.LruCache;
 import android.widget.ImageView;
 
-import java.util.Collections;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import app.taproom.core.StClient;
 
-/** Loads avatar thumbnails and keeps recent ones in memory. */
+/** Loads character pictures. Recent ones stay in memory, and shrunken copies of full ones stay in the cache folder. */
 final class Images {
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    interface Done { void got(Bitmap b); }
+
+    static final String SMALL = "small", FULL = "full";
+
+    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>((int) Math.min(64L << 20, Runtime.getRuntime().maxMemory() / 5)) {
         @Override protected int sizeOf(String key, Bitmap b) { return b.getByteCount(); }
     };
-    private static final Map<String, Boolean> MISSING = Collections.synchronizedMap(new HashMap<String, Boolean>());
-
-    private static final java.util.Set<String> LOADING = Collections.synchronizedSet(new java.util.HashSet<String>());
+    /** A pool of its own, so that a screen of pictures doesn't hold up chats. */
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(3);
+    // Everything below is only used on the main thread.
+    private static final Set<String> MISSING = new HashSet<String>();
+    private static final Map<String, List<Done>> WAITING = new HashMap<String, List<Done>>();
 
     private Images() { }
 
     /** Lets pictures that failed before be asked for again. */
     static void retry() { MISSING.clear(); }
 
-    static void clear() { CACHE.evictAll(); MISSING.clear(); }
-
-    static void show(final ImageView view, final String type, final String file) {
-        final String key = type + "/" + file;
-        boolean same = key.equals(view.getTag());
-        view.setTag(key);
-        Bitmap b = CACHE.get(key);
-        view.setImageBitmap(b);
-        if (b != null || file.isEmpty() || MISSING.containsKey(key) || same && LOADING.contains(key)) return;
-        LOADING.add(key);
-        final StClient client = App.client();
-        App.IO.execute(new Runnable() {
+    /** Drops every copy, for when pictures were changed on the server or the server is another one. */
+    static void forget() {
+        CACHE.evictAll();
+        MISSING.clear();
+        // Moving on to a new folder makes the old copies unusable at once. Deleting them can take its time.
+        final File old = folder();
+        App.notes().edit().putInt("pictures", App.notes().getInt("pictures", 0) + 1).apply();
+        POOL.execute(new Runnable() {
             @Override public void run() {
-                // The row may have been reused for another character while this waited.
-                if (!key.equals(view.getTag())) { LOADING.remove(key); return; }
-                Bitmap got = CACHE.get(key);
-                if (got == null) {
-                    try {
-                        byte[] bytes = client.thumbnail(type, file);
-                        BitmapFactory.Options o = new BitmapFactory.Options();
-                        o.inJustDecodeBounds = true;
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
-                        // Thumbnails can be turned off on the server, which then sends the full picture.
-                        int sample = 1;
-                        while (o.outWidth / sample > 512) sample *= 2;
-                        o = new BitmapFactory.Options();
-                        o.inSampleSize = sample;
-                        got = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
-                    } catch (Exception e) {
-                        got = null;
-                    }
-                    if (got == null) MISSING.put(key, true); else CACHE.put(key, got);
-                }
-                LOADING.remove(key);
-                if (got == null) return;
-                final Bitmap done = got;
-                App.MAIN.post(new Runnable() { @Override public void run() { if (key.equals(view.getTag())) view.setImageBitmap(done); } });
+                File[] all = old.listFiles();
+                if (all != null) for (File f : all) f.delete();
+                old.delete();
             }
         });
+    }
+
+    private static File folder() { return new File(App.cache(), "pictures" + App.notes().getInt("pictures", 0)); }
+
+    static void show(final ImageView view, String size, String file) {
+        final String key = size + "/" + file;
+        if (key.equals(view.getTag()) && view.getDrawable() != null) return;
+        view.setTag(key);
+        view.setImageDrawable(null);
+        load(size, file, new Done() { @Override public void got(Bitmap b) { if (key.equals(view.getTag())) view.setImageBitmap(b); } });
+    }
+
+    /** Calls back at once when the picture is in memory, later when it has to be fetched, and never when there is none. */
+    static void load(final String size, final String file, Done done) {
+        final String key = size + "/" + file;
+        Bitmap ready = CACHE.get(key);
+        if (ready != null) { done.got(ready); return; }
+        if (file.isEmpty() || MISSING.contains(key)) return;
+        List<Done> others = WAITING.get(key);
+        if (others != null) { others.add(done); return; }
+        others = new ArrayList<Done>();
+        others.add(done);
+        WAITING.put(key, others);
+        final StClient client = App.client();
+        POOL.execute(new Runnable() {
+            @Override public void run() {
+                Bitmap b = null;
+                try { b = size.equals(FULL) ? full(client, file) : shrink(client.thumbnail("avatar", file), 256); } catch (Exception ignored) { } catch (OutOfMemoryError ignored) { }
+                final Bitmap got = b;
+                App.MAIN.post(new Runnable() {
+                    @Override public void run() {
+                        List<Done> all = WAITING.remove(key);
+                        // The person may have switched to another server in the meantime.
+                        if (client != App.client()) return;
+                        if (got == null) { MISSING.add(key); return; }
+                        CACHE.put(key, got);
+                        if (all != null) for (Done d : all) d.got(got);
+                    }
+                });
+            }
+        });
+    }
+
+    private static Bitmap full(StClient client, String file) throws Exception {
+        File dir = folder(), saved = new File(dir, Integer.toHexString((client.base() + "|" + file).hashCode()) + "-" + file.length() + ".jpg");
+        if (saved.exists()) {
+            Bitmap b = BitmapFactory.decodeFile(saved.getPath());
+            if (b != null) return b;
+        }
+        Bitmap b = shrink(client.picture(file), 480);
+        if (b == null) return null;
+        dir.mkdirs();
+        File part = new File(dir, saved.getName() + "." + Thread.currentThread().getId());
+        FileOutputStream out = new FileOutputStream(part);
+        boolean whole;
+        try { whole = b.compress(Bitmap.CompressFormat.JPEG, 88, out); } finally { out.close(); }
+        if (!whole || !part.renameTo(saved)) part.delete();
+        return b;
+    }
+
+    /** Decodes at the smallest halving that is still at least this wide. */
+    private static Bitmap shrink(byte[] bytes, int width) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+        int sample = 1;
+        while (o.outWidth / (sample * 2) >= width) sample *= 2;
+        o = new BitmapFactory.Options();
+        o.inSampleSize = sample;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
     }
 }

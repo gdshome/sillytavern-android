@@ -159,6 +159,13 @@ public class StClient {
         return r.body;
     }
 
+    /** The full character picture. Thumbnails are too small to fill a card or a screen. */
+    public byte[] picture(String file) throws IOException {
+        Reply r = send("GET", "/characters/" + URLEncoder.encode(file, "UTF-8").replace("+", "%20"), null, 30000);
+        if (r.code != 200) throw new StException("No image");
+        return r.body;
+    }
+
     /** Runs a generation and hands each chunk to the sink as it arrives. */
     public void generate(String path, JSONObject body, Cancel cancel, Sink sink) throws IOException {
         String json = body.toString();

@@ -85,7 +85,7 @@ public class ConnectActivity extends Activity {
     }
 
     private TextView section(LinearLayout page, String label, final LinearLayout content, boolean closed) {
-        final TextView open = Ui.text(this, label, 16, Ui.BRASS);
+        final TextView open = Ui.text(this, label, 16, Ui.ACCENT);
         open.setGravity(android.view.Gravity.CENTER_VERTICAL);
         open.setMinHeight(Ui.dp(this, 48));
         open.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reveal(open, content); } });

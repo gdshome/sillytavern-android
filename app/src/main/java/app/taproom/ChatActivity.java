@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.graphics.Typeface;
+import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -19,7 +19,6 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
@@ -92,11 +91,24 @@ public class ChatActivity extends Activity implements Session.Screen {
         opened = false;
         problemBox.setVisibility(View.GONE);
         title.setText(name);
+        backdrop();
         if (!s.loaded && !s.busy) s.open(startNew);
         changed();
     }
 
+    /** Puts the character's picture behind the whole window, so that the keyboard doesn't squeeze it. */
+    private void backdrop() {
+        final Session s = session;
+        getWindow().setBackgroundDrawable(new Cover(null));
+        if (App.notes().getBoolean("plain", false)) return;
+        Images.load(Images.FULL, s.avatar, new Images.Done() {
+            @Override public void got(Bitmap b) { if (session == s && !isDestroyed() && !App.notes().getBoolean("plain", false)) getWindow().setBackgroundDrawable(new Cover(b)); }
+        });
+    }
+
     private void build() {
+        getWindow().setStatusBarColor(0);
+        getWindow().setNavigationBarColor(0);
         LinearLayout page = Ui.column(this);
         LinearLayout top = Ui.row(this);
         top.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
@@ -105,10 +117,10 @@ public class ChatActivity extends Activity implements Session.Screen {
         top.addView(back);
         LinearLayout words = Ui.column(this);
         words.setPadding(Ui.dp(this, 4), 0, 0, 0);
-        title = Ui.title(this, "", 20);
+        title = Ui.title(this, "", 18);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        model = Ui.text(this, "", 13, Ui.MUTED);
+        model = Ui.text(this, "", 12, Ui.ACTION);
         model.setSingleLine(true);
         model.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         words.addView(title);
@@ -144,7 +156,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         page.addView(body, new LinearLayout.LayoutParams(Ui.FILL, 0, 1));
 
         LinearLayout box = Ui.row(this);
-        box.setBackgroundColor(Ui.SURFACE);
+        box.setBackgroundColor(0xF2211E2A);
         box.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         problem = Ui.text(this, "", 14, Ui.ERROR);
         problem.setMaxLines(6);
@@ -159,13 +171,17 @@ public class ChatActivity extends Activity implements Session.Screen {
 
         LinearLayout bar = Ui.row(this);
         bar.setGravity(Gravity.BOTTOM);
-        bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
+        bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 10));
         input = Ui.field(this, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
         input.setMaxLines(6);
+        input.setBackground(Ui.round(this, 0xD92E2A3B, 24));
         bar.addView(input, Ui.grow(Ui.WRAP));
-        send = Ui.icon(this, R.drawable.ic_send, "Send", Ui.BRASS);
+        send = Ui.icon(this, R.drawable.ic_send, "Send", Ui.TEXT);
+        send.setBackground(Ui.press(this, Ui.round(this, Ui.FILLED, 24), 24));
+        LinearLayout.LayoutParams sp = Ui.size(Ui.dp(this, 48), Ui.dp(this, 48));
+        sp.leftMargin = Ui.dp(this, 8);
         send.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sendOrStop(); } });
-        bar.addView(send);
+        bar.addView(send, sp);
         page.addView(bar);
         setContentView(page);
     }
@@ -233,9 +249,12 @@ public class ChatActivity extends Activity implements Session.Screen {
         m.getMenu().add(Menu.NONE, 1, 1, "New chat");
         m.getMenu().add(Menu.NONE, 2, 2, "All chats");
         m.getMenu().add(Menu.NONE, 3, 3, "Write my message for me");
-        m.getMenu().add(Menu.NONE, 4, 4, "Refresh");
+        final boolean plain = App.notes().getBoolean("plain", false);
+        m.getMenu().add(Menu.NONE, 5, 4, plain ? "Show background picture" : "Hide background picture");
+        m.getMenu().add(Menu.NONE, 4, 5, "Refresh");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
+                if (i.getItemId() == 5) { App.notes().edit().putBoolean("plain", !plain).apply(); backdrop(); return true; }
                 if (session.busy) { Toast.makeText(ChatActivity.this, "Wait for the reply, or stop it first.", Toast.LENGTH_SHORT).show(); return true; }
                 switch (i.getItemId()) {
                     case 1: attach(session.avatar, session.name, "", true); break;
@@ -329,9 +348,8 @@ public class ChatActivity extends Activity implements Session.Screen {
     // ---- Rows ----
 
     private static final class Holder {
-        LinearLayout row, bubble, swipes;
-        ImageView image;
-        TextView name, thoughts, text, count;
+        LinearLayout line, bubble, swipes;
+        TextView time, name, thoughts, text, count;
         ImageButton left, right;
         int position;
     }
@@ -361,33 +379,36 @@ public class ChatActivity extends Activity implements Session.Screen {
         private View make() {
             final ChatActivity c = ChatActivity.this;
             final Holder h = new Holder();
-            h.row = Ui.row(c);
-            h.row.setGravity(Gravity.TOP);
-            h.row.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 12), Ui.dp(c, 6));
-            h.image = Ui.portrait(c, 36, 48);
-            h.row.addView(h.image);
+            LinearLayout row = Ui.column(c);
+            row.setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 6));
+            h.time = Ui.text(c, "", 12, 0xFFE6E2F0);
+            h.time.setPadding(Ui.dp(c, 12), Ui.dp(c, 4), Ui.dp(c, 12), Ui.dp(c, 4));
+            h.time.setBackground(Ui.round(c, 0xA6121016, 12));
+            LinearLayout.LayoutParams tp = Ui.size(Ui.WRAP, Ui.WRAP);
+            tp.gravity = Gravity.CENTER_HORIZONTAL;
+            tp.topMargin = Ui.dp(c, 6);
+            tp.bottomMargin = Ui.dp(c, 12);
+            row.addView(h.time, tp);
+            h.line = Ui.row(c);
+            row.addView(h.line, Ui.size(Ui.FILL, Ui.WRAP));
             h.bubble = Ui.column(c);
             h.bubble.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 12));
-            LinearLayout.LayoutParams p = Ui.grow(Ui.WRAP);
-            p.leftMargin = Ui.dp(c, 10);
-            h.row.addView(h.bubble, p);
-            h.name = Ui.text(c, "", 13, Ui.MUTED);
+            h.line.addView(h.bubble, Ui.size(Ui.WRAP, Ui.WRAP));
+            h.name = Ui.text(c, "", 13, Ui.ACTION);
             h.bubble.addView(h.name);
-            h.thoughts = Ui.text(c, "", 14, Ui.MUTED);
+            h.thoughts = Ui.text(c, "", 14, Ui.ACTION);
             h.thoughts.setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 8));
             h.thoughts.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { if (!openThoughts.remove(h.position)) openThoughts.add(h.position); follow = false; fill(h, h.position); }
             });
             h.bubble.addView(h.thoughts);
-            h.text = Ui.text(c, "", 17, Ui.TEXT);
-            h.text.setTypeface(Typeface.create("serif", Typeface.NORMAL));
-            h.text.setLineSpacing(0, 1.18f);
-            h.text.setPadding(0, Ui.dp(c, 4), 0, 0);
+            h.text = Ui.text(c, "", 16, Ui.TEXT);
+            h.text.setLineSpacing(0, 1.15f);
             h.bubble.addView(h.text);
             h.swipes = Ui.row(c);
-            h.left = Ui.icon(c, R.drawable.ic_left, "Previous version", Ui.BRASS);
-            h.right = Ui.icon(c, R.drawable.ic_right, "Next version", Ui.BRASS);
-            h.count = Ui.text(c, "", 14, Ui.MUTED);
+            h.left = Ui.icon(c, R.drawable.ic_left, "Previous version", Ui.TEXT);
+            h.right = Ui.icon(c, R.drawable.ic_right, "Next version", Ui.TEXT);
+            h.count = Ui.text(c, "", 14, Ui.ACTION);
             h.left.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { swipe(-1); } });
             h.right.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { swipe(1); } });
             h.swipes.addView(h.left);
@@ -395,8 +416,8 @@ public class ChatActivity extends Activity implements Session.Screen {
             h.swipes.addView(h.right);
             h.bubble.addView(h.swipes);
             h.bubble.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { actions(h.position); } });
-            h.row.setTag(h);
-            return h.row;
+            row.setTag(h);
+            return row;
         }
 
         private void swipe(int step) {
@@ -419,14 +440,24 @@ public class ChatActivity extends Activity implements Session.Screen {
                 text = session.writing.equals(Prompts.CONTINUE) ? text + " " + session.liveText : session.liveText;
                 if (!session.writing.equals(Prompts.CONTINUE)) thoughts = session.liveThoughts;
             }
-            h.image.setVisibility(mine ? View.GONE : View.VISIBLE);
-            if (!mine) Images.show(h.image, "avatar", session.avatar);
-            h.row.setPadding(Ui.dp(ChatActivity.this, mine ? 48 : 12), h.row.getPaddingTop(), Ui.dp(ChatActivity.this, 12), h.row.getPaddingBottom());
-            h.bubble.setBackground(Ui.press(ChatActivity.this, Ui.round(ChatActivity.this, mine ? Ui.RAISED : Ui.SURFACE, 14), 14));
+            // The character speaks from the left and the person from the right.
+            h.line.setGravity(mine ? Gravity.END : Gravity.START);
+            h.line.setPadding(Ui.dp(ChatActivity.this, mine ? 56 : 12), 0, Ui.dp(ChatActivity.this, mine ? 12 : 32), 0);
+            if (h.bubble.getTag() == null || (Boolean) h.bubble.getTag() != mine) {
+                h.bubble.setTag(mine);
+                h.bubble.setBackground(Ui.press(ChatActivity.this, Ui.round(ChatActivity.this, mine ? Ui.MINE : Ui.THEIRS, 18), 18));
+            }
+            // A time appears at the start and wherever the chat paused.
+            long before = i > 0 && i - 1 < session.rows.size() ? session.rows.get(i - 1).time : 0;
+            boolean stamp = r != null && r.time > 0 && (i == 0 || Math.abs(r.time - before) > 10 * DateUtils.MINUTE_IN_MILLIS);
+            h.time.setVisibility(stamp ? View.VISIBLE : View.GONE);
+            if (stamp) h.time.setText(DateUtils.formatDateTime(ChatActivity.this, r.time, DateUtils.FORMAT_SHOW_TIME | (DateUtils.isToday(r.time) ? 0 : DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_ALL)));
             String who = r == null || r.name.isEmpty() ? session.name : r.name;
             if (r != null && r.hidden) who += " · hidden from the model";
-            if (r != null && r.time > 0 && !writing) who += " · " + DateUtils.getRelativeTimeSpanString(r.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_ALL);
             h.name.setText(who);
+            // The side already tells who speaks, unless the name isn't the one at the top of the screen.
+            h.name.setVisibility(r != null && (r.hidden || !mine && !who.equals(session.name)) ? View.VISIBLE : View.GONE);
+            h.bubble.setContentDescription(writing ? null : who + ": " + text);
             h.bubble.setAlpha(r != null && r.hidden ? 0.6f : 1f);
             h.thoughts.setVisibility(thoughts.isEmpty() ? View.GONE : View.VISIBLE);
             if (!thoughts.isEmpty()) h.thoughts.setText(openThoughts.contains(i) ? "Hide reasoning\n\n" + thoughts : writing && text.isEmpty() ? "Reasoning… Tap to read" : "Show reasoning");

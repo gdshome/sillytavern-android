@@ -37,7 +37,7 @@ final class Rich {
             if (line.startsWith("* ") || line.startsWith("- ")) line = "•" + line.substring(1);
             inline(out, line);
             if (heading) { span(out, new StyleSpan(Typeface.BOLD), start); span(out, new RelativeSizeSpan(1.15f), start); }
-            if (quote) { span(out, new StyleSpan(Typeface.ITALIC), start); span(out, new ForegroundColorSpan(Ui.MUTED), start); }
+            if (quote) { span(out, new StyleSpan(Typeface.ITALIC), start); span(out, new ForegroundColorSpan(Ui.ACTION), start); }
         }
         return out;
     }
@@ -78,7 +78,7 @@ final class Rich {
                     out.append(c);
                     inline(out, s.substring(i + 1, end));
                     out.append(shut);
-                    span(out, new ForegroundColorSpan(Ui.BRASS), start);
+                    span(out, new ForegroundColorSpan(Ui.SPEECH), start);
                     i = end + 1;
                     continue;
                 }
@@ -95,7 +95,7 @@ final class Rich {
         int at = start;
         while (at < out.length()) {
             int next = out.nextSpanTransition(at, out.length(), ForegroundColorSpan.class);
-            if (out.getSpans(at, next, ForegroundColorSpan.class).length == 0) out.setSpan(new ForegroundColorSpan(Ui.MUTED), at, next, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (out.getSpans(at, next, ForegroundColorSpan.class).length == 0) out.setSpan(new ForegroundColorSpan(Ui.ACTION), at, next, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (next <= at) break;
             at = next;
         }

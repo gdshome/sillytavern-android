@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Taproom</string>
-    <color name="ground">#12211C</color>
-    <color name="surface">#1B2E27</color>
-    <color name="brass">#DDAE55</color>
+    <color name="ground">#121016</color>
+    <color name="surface">#211E2A</color>
+    <color name="accent">#B3A3FF</color>
     <style name="Taproom" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:colorPrimary">@color/ground</item>
         <item name="android:colorPrimaryDark">@color/ground</item>
         <item name="android:statusBarColor">@color/ground</item>
         <item name="android:navigationBarColor">@color/ground</item>
-        <item name="android:colorAccent">@color/brass</item>
+        <item name="android:colorAccent">@color/accent</item>
         <item name="android:alertDialogTheme">@style/TaproomDialog</item>
     </style>
     <style name="TaproomDialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">@color/brass</item>
+        <item name="android:colorAccent">@color/accent</item>
         <item name="android:colorBackgroundFloating">@color/surface</item>
         <item name="android:colorBackground">@color/surface</item>
     </style>

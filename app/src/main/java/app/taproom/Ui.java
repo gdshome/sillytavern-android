@@ -23,7 +23,9 @@ import android.widget.TextView;
 
 /** Colours and small view builders shared by the screens. */
 final class Ui {
-    static final int GROUND = 0xFF12211C, SURFACE = 0xFF1B2E27, RAISED = 0xFF284238, BRASS = 0xFFDDAE55, TEXT = 0xFFF1E9D6, MUTED = 0xFFA3B5AB, ERROR = 0xFFF2A08C;
+    static final int GROUND = 0xFF121016, SURFACE = 0xFF211E2A, RAISED = 0xFF2E2A3B, ACCENT = 0xFFB3A3FF, FILLED = 0xFF6A52D0, TEXT = 0xFFFFFFFF, MUTED = 0xFFB4AFC2, ERROR = 0xFFFFA59A;
+    /** Chat bubbles let some of the picture through. */
+    static final int THEIRS = 0xE64F3FA3, MINE = 0xD92A2733, SPEECH = 0xFFFFE2A6, ACTION = 0xFFD6D0F0;
     static final int FILL = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
     private Ui() { }
@@ -48,7 +50,7 @@ final class Ui {
 
     static TextView title(Context c, String s, float sp) {
         TextView t = text(c, s, sp, TEXT);
-        t.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         return t;
     }
 
@@ -75,12 +77,12 @@ final class Ui {
     }
 
     static TextView button(Context c, String s, boolean main) {
-        TextView b = text(c, s, 16, main ? GROUND : BRASS);
+        TextView b = text(c, s, 16, main ? TEXT : ACCENT);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(c, 48));
         b.setPadding(dp(c, 20), dp(c, 10), dp(c, 20), dp(c, 10));
-        b.setBackground(press(c, round(c, main ? BRASS : SURFACE, 12), 12));
+        b.setBackground(press(c, round(c, main ? FILLED : RAISED, 24), 24));
         b.setClickable(true);
         b.setFocusable(true);
         return b;
@@ -94,20 +96,19 @@ final class Ui {
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         e.setTextColor(TEXT);
         e.setHintTextColor(MUTED);
-        e.setBackground(round(c, SURFACE, 12));
+        e.setBackground(round(c, RAISED, 24));
         e.setPadding(dp(c, 16), dp(c, 12), dp(c, 16), dp(c, 12));
         e.setMinHeight(dp(c, 48));
         return e;
     }
 
-    /** Portrait picture with rounded corners, the shape that character cards have. */
-    static ImageView portrait(final Context c, int width, int height) {
+    static ImageView picture(final Context c, int width, int height, final float radius) {
         ImageView v = new ImageView(c);
         v.setScaleType(ImageView.ScaleType.CENTER_CROP);
         v.setBackgroundColor(RAISED);
         v.setLayoutParams(size(dp(c, width), dp(c, height)));
         v.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(c, 8)); }
+            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(c, radius)); }
         });
         v.setClipToOutline(true);
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
