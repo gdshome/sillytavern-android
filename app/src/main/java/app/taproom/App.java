@@ -27,12 +27,13 @@ public class App extends Application {
     @Override public void onCreate() {
         super.onCreate();
         app = this;
+        registerActivityLifecycleCallbacks(new Lock());
         final Thread.UncaughtExceptionHandler next = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override public void uncaughtException(Thread t, Throwable e) {
                 StringWriter w = new StringWriter();
                 e.printStackTrace(new PrintWriter(w));
-                String text = "Taproom 1.2, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
+                String text = "Taproom 1.3, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
                 notes().edit().putString("crash", text.length() > 6000 ? text.substring(0, 6000) : text).commit();
                 if (next != null) next.uncaughtException(t, e);
             }

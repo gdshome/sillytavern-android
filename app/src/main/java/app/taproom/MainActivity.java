@@ -201,7 +201,7 @@ public class MainActivity extends Activity {
         if (list != null && i.getBooleanExtra("reload", false)) { characters.clear(); recent.clear(); load(true); }
     }
 
-    @Override protected void onRestart() { super.onRestart(); if (list != null) load(false); }
+    @Override protected void onRestart() { super.onRestart(); Lock.shield(this); if (list != null) load(false); }
 
     private TextView nav(LinearLayout to, String label, int icon, final boolean forRecent) {
         TextView t = Ui.text(this, label, 12, Ui.MUTED);
@@ -261,10 +261,11 @@ public class MainActivity extends Activity {
         PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(Menu.NONE, 1, 1, "Refresh");
         m.getMenu().add(Menu.NONE, 3, 2, "Model, preset and persona");
-        m.getMenu().add(Menu.NONE, 2, 3, "Connection settings");
+        m.getMenu().add(Menu.NONE, 4, 3, "App lock");
+        m.getMenu().add(Menu.NONE, 2, 4, "Connection settings");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
-                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 3) Switcher.open(MainActivity.this, "", null); else startActivity(new Intent(MainActivity.this, ConnectActivity.class));
+                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 3) Switcher.open(MainActivity.this, "", null); else if (i.getItemId() == 4) Lock.settings(MainActivity.this); else startActivity(new Intent(MainActivity.this, ConnectActivity.class));
                 return true;
             }
         });

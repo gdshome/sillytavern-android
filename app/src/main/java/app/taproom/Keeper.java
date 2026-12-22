@@ -51,7 +51,7 @@ public class Keeper extends Service {
         if (ACTIVE.isEmpty()) { stopSelf(); return START_NOT_STICKY; }
         Session s = ACTIVE.iterator().next();
         PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, Keeper.class).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification n = builder(this, WRITING).setSmallIcon(R.drawable.ic_chat).setColor(Ui.FILLED).setContentTitle(s.name + " is writing…")
+        Notification n = builder(this, WRITING).setSmallIcon(R.drawable.ic_chat).setColor(Ui.FILLED).setContentTitle(Lock.on() ? "Writing a reply…" : s.name + " is writing…")
                 .setOngoing(true).setContentIntent(open(this, s)).addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
         try { startForeground(ONGOING, n); } catch (RuntimeException ignored) { }
         return START_NOT_STICKY;
@@ -59,6 +59,8 @@ public class Keeper extends Service {
 
     /** Tells the person about a reply that ended while its chat wasn't on the screen. */
     static void tell(Context c, Session s, String title, String text) {
+        // With the app lock on, names and messages stay inside the app.
+        if (Lock.on()) { title = "New message"; text = "Unlock Taproom to read it."; }
         String line = text.replaceAll("[*#`\\s]+", " ").trim();
         if (line.length() > 300) line = line.substring(0, 300) + "…";
         // A locked phone only shows that there is something, unless the person allows more in Android's settings.

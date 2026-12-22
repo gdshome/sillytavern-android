@@ -8,6 +8,8 @@ Version 1.2 keeps replies running in the background with a notification when the
 
 Your model, preset and persona choices stay in the app. They are sent with each request and never written to SillyTavern's settings. A preset chosen here doesn't change the service or the model.
 
+Version 1.3 adds an app lock: the phone's own screen lock or a separate PIN. It keeps other people out of the app on this phone. It doesn't encrypt chats, and they can still be read in SillyTavern. A forgotten PIN can only be removed by clearing the app's data in Android's settings, after which you connect again. Chats stay on the server.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.
