@@ -46,6 +46,12 @@
     async function list() {
         context();  // Preserve a distinct sign-in error if the page is not an ST context.
         if (!ready()) throw new Error('SillyTavern is still initializing. Wait for its web page to finish loading.');
+        // The WebUI already fetched its character library during startup. Reuse
+        // that authenticated in-memory state instead of asking the server again.
+        // A zero-card state is ambiguous (empty library or failed initial fetch),
+        // so keep the authenticated request below solely for that case.
+        const loadedCards = toCards(context().characters);
+        if (loadedCards.length > 0) return loadedCards;
         const request = () => {
             const headers = context().getRequestHeaders();
             if (!csrfHeader(headers)) throw new Error('SillyTavern session is not ready.');

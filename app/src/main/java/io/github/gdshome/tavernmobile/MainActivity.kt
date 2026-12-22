@@ -12,6 +12,7 @@ import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -33,6 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -54,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private var thumbnailRevision by mutableIntStateOf(0)
     private var autoDiscover = false
     private var sessionReloadAttempted = false
+    private var lastApiError: String? = null
     private var discovery: Job? = null
     private var requestGeneration = 0
     private val thumbnailSlots = Semaphore(3)
@@ -105,6 +109,27 @@ class MainActivity : ComponentActivity() {
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if(request.isForMainFrame) notice = "Could not load server. Check Wi-Fi, server address and port."
                 }
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                    if(originOf(request.url.toString()) != originOf(configured)) return
+                    val label = if(request.isForMainFrame) "SillyTavern page" else when(request.url.path) {
+                        "/api/characters/all" -> "Character list"
+                        "/api/characters/get" -> "Character details"
+                        "/api/characters/chats" -> "Chat list"
+                        "/api/chats/get" -> "Chat history"
+                        "/csrf-token" -> "Session token"
+                        else -> return
+                    }
+                    val status = errorResponse.statusCode
+                    val message = "$label request failed (HTTP $status)."
+                    lastApiError = message
+                    if ((busy || request.isForMainFrame) && screen==Screen.WEB) notice = message
+                    if(request.isForMainFrame && status != 401) {
+                        autoDiscover=false
+                        discovery?.cancel()
+                        requestGeneration++
+                        busy=false
+                    }
+                }
                 override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
                     val expectedHost=try { java.net.URI(configured).host } catch(_:Exception){null}
                     if (!host.equals(expectedHost,ignoreCase=true) ||
@@ -140,7 +165,7 @@ class MainActivity : ComponentActivity() {
     private fun connect(value:String) {
         val url = try { serverUrl(value) } catch(e:Exception) { notice=e.message ?: "Invalid server address."; return }
         discovery?.cancel(); requestGeneration++; busy=false
-        autoDiscover=true; sessionReloadAttempted=false; cards=emptyList(); thumbs.evictAll(); thumbnailRevision++
+        lastApiError=null; autoDiscover=true; sessionReloadAttempted=false; cards=emptyList(); thumbs.evictAll(); thumbnailRevision++
         configured=url
         prefs.edit().putString("server",url).apply()
         screen=Screen.WEB
@@ -176,7 +201,7 @@ class MainActivity : ComponentActivity() {
                 notice=""
                 screen=Screen.LIBRARY
             } catch(e: TimeoutCancellationException) {
-                if(generation==requestGeneration) notice="SillyTavern is not ready. Wait for the WebUI, sign in if needed, then tap Characters or Reload."
+                if(generation==requestGeneration) notice=lastApiError ?: "SillyTavern is not ready. Wait for the WebUI, sign in if needed, then tap Characters or Reload."
             } catch(e: CancellationException) { throw e }
             catch(e: Exception) {
                 if(generation==requestGeneration) {
@@ -190,7 +215,7 @@ class MainActivity : ComponentActivity() {
                             notice="SillyTavern session changed. Tap Reload, then Characters. Wait for active replies before reloading."
                             if(screen!=Screen.WEB) screen=Screen.WEB
                         }
-                    } else notice=e.message ?: "Could not load the character library."
+                    } else notice=lastApiError?.let { "$it ${e.message.orEmpty()}" } ?: (e.message ?: "Could not load the character library.")
                 }
             } finally { if(generation==requestGeneration) busy=false }
         }
@@ -204,6 +229,7 @@ class MainActivity : ComponentActivity() {
                     notice="Wait for the current reply before reloading."
                     return@launch
                 }
+                lastApiError=null
                 sessionReloadAttempted=false
                 autoDiscover=true
                 notice="Reloading SillyTavern…"
@@ -217,19 +243,29 @@ class MainActivity : ComponentActivity() {
     private fun openCharacter(card:CharacterCard) {
         if(busy) return
         val generation=++requestGeneration
+        // Give SillyTavern a visible, active WebView before starting the chat
+        // switch. Its animations, dialogs and chat-load recovery must be usable.
+        lastApiError=null
+        autoDiscover=false
         busy=true; notice="Opening ${card.name}…"
+        screen=Screen.WEB
         discovery=lifecycleScope.launch {
             try {
-                val result=bridge().call("open",card.avatar)
+                withTimeout(5_000) {
+                    while(!web.isShown) delay(50)
+                }
+                val api=bridge()
+                api.ready()
+                val result=api.call("open",card.avatar)
                 check(result==true) { "SillyTavern could not open this chat." }
                 if(generation!=requestGeneration) return@launch
                 autoDiscover=false
                 screen=Screen.WEB
                 notice=""
             } catch(e: TimeoutCancellationException) {
-                if(generation==requestGeneration) notice="Chat switch timed out. Open SillyTavern to check the current chat."
+                if(generation==requestGeneration) notice=lastApiError ?: "Chat switch timed out. Check the SillyTavern page for a message or try its character picker."
             } catch(e:CancellationException){throw e}
-            catch(e:Exception){if(generation==requestGeneration) notice=e.message ?: "Could not open this chat."}
+            catch(e:Exception){if(generation==requestGeneration) notice=lastApiError?.let { "$it ${e.message.orEmpty()}" } ?: (e.message ?: "Could not open this chat.")}
             finally { if(generation==requestGeneration) busy=false }
         }
     }

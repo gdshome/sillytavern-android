@@ -1,4 +1,4 @@
-# Tavern Mobile — Android 0.1.1
+# Tavern Mobile — Android 0.1.2
 
 A separate Android front end for your existing SillyTavern instance. The first version prioritizes a **native thumbnail character library** and delegates the established chat screen to SillyTavern in an embedded browser. It does not modify your Open WebUI Android app, TrueNAS apps, Adaptive Scene Manager or databases.
 
@@ -10,6 +10,10 @@ A separate Android front end for your existing SillyTavern instance. The first v
 - Tap a character to open the existing conversation using its stable avatar filename, not a potentially changing display index.
 - An embedded same-origin SillyTavern chat screen preserves your existing settings, streaming, ASM, ComfyUI and Proactive Character Messaging UI. Native message bubbles, native push notifications, and native chat editing are **not** implemented in this version.
 - No sample characters are added to the live library. Initials are a fallback if an avatar image is missing or too large.
+
+## 0.1.2 character and chat loading
+
+The native library reads the character cards that the authenticated SillyTavern page already loaded. Only if there are no usable cards does it make the existing authenticated character-list request to distinguish an empty library from a request error. Refresh reads the current WebUI state; for a full server refresh use Reload from the web screen. Character selection now reveals the actual WebUI before invoking SillyTavern's chat-loading function, allowing its native dialogs and animations to work. Failed character/chat/session requests include the endpoint category and HTTP status when WebView reports it. No message text, passwords, or tokens are included in those diagnostics.
 
 ## 0.1.1 session fix
 
@@ -43,7 +47,7 @@ GitHub Actions: put the contents of this folder into a **new private repository*
 
 ## Implementation and isolation
 
-Kotlin / Jetpack Compose on the native front page. Android WebView maintains the authenticated same-origin SillyTavern session. No browser-visible ASM token or direct Ollama access. The app does not install a JavaScriptInterface or ask for API keys, and stores only the configured server address and view preference itself; the standard WebView handles cookies/storage. Thumbnail images are cached in a bounded in-memory cache, not exported or logged. The JS adapter verifies avatar identifiers, sends existing SillyTavern CSRF headers for character listing, and uses the current context selection method to switch characters. It never bypasses SillyTavern security. If the API differs in an installed ST release, the app shows an explicit connection/selection error.
+Kotlin / Jetpack Compose on the native front page. Android WebView maintains the authenticated same-origin SillyTavern session. No browser-visible ASM token or direct Ollama access. The app does not install a JavaScriptInterface or ask for API keys, and stores only the configured server address and view preference itself; the standard WebView handles cookies/storage. Thumbnail images are cached in a bounded in-memory cache, not exported or logged. The JS adapter verifies avatar identifiers, reads already-loaded character metadata and sends existing SillyTavern CSRF headers only for an empty-library check, and uses the current context selection method to switch characters. It never bypasses SillyTavern security. If the API differs in an installed ST release, the app shows an explicit connection/selection error.
 
 The adapter is based on the SillyTavern release-branch context and endpoints in `public/script.js` and `public/scripts/st-context.js`:
 - `POST /api/characters/all`

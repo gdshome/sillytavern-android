@@ -123,3 +123,25 @@ test('no reload requested while a roleplay response is still generating',async()
         ? new Response(JSON.stringify({token:'different-token'})):new Response('{}',{status:403})});
     await assert.rejects(api.list(),/Wait for the current reply/);
 });
+
+test('reuses already-loaded SillyTavern cards without duplicate authenticated POST',async()=>{
+    const {api,calls}=make({cards:[{avatar:'Aiko.png',name:'Aiko',description:'never export',chat:'Chat 1'}],
+        fetcher:async()=>{throw new Error('redundant network call')}});
+    assert.deepEqual(data(await api.list()),[{avatar:'Aiko.png',name:'Aiko',favourite:false,hasChat:true}]);
+    assert.equal(calls.length,0);
+    assert.equal(await api.open('Aiko.png'),true);
+    assert.equal(calls[0].id,0);
+});
+test('an empty loaded library does not conceal a server rejection',async()=>{
+    const {api,calls}=make({cards:[],fetcher:async()=>new Response('{}',{status:401})});
+    await assert.rejects(api.list(),/401/);
+    assert.equal(calls.length,1);
+});
+test('the native list reflects updates to the WebUI character state',async()=>{
+    const rows=[{avatar:'old.png',name:'Old'}];
+    const {api,calls}=make({cards:rows});
+    assert.equal(data(await api.list())[0].name,'Old');
+    rows.splice(0,1,{avatar:'new.png',name:'New'});
+    assert.equal(data(await api.list())[0].name,'New');
+    assert.equal(calls.length,0);
+});
