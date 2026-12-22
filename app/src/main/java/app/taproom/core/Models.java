@@ -1,0 +1,62 @@
+package app.taproom.core;
+
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/** Finds out which models can be chosen: from the service itself, or from the list in SillyTavern's own page. */
+public final class Models {
+    private Models() { }
+
+    /** Services that can't be asked for a list. The web interface has a fixed one for them. */
+    private static final List<String> FIXED = Arrays.asList("claude", "ai21", "vertexai", "perplexity", "zai", "minimax");
+
+    /** Returns an empty list when no list can be had. The person can type a name then. */
+    public static List<String> list(StClient client, Setup setup) {
+        List<String> out = new ArrayList<String>();
+        String source = setup.source();
+        try {
+            if (setup.isText()) {
+                JSONObject body = J.of("api_server", Requests.server(setup.textgen, source), "api_type", source);
+                read(out, client.postObject("/api/backends/text-completions/status", body));
+            } else if (!FIXED.contains(source)) {
+                JSONObject o = setup.oai, body = J.of("chat_completion_source", source, "reverse_proxy", J.str(o, "reverse_proxy"), "proxy_password", J.str(o, "proxy_password"));
+                for (String k : new String[]{"custom_url", "custom_include_headers", "custom_include_body", "custom_exclude_body", "azure_base_url", "azure_deployment_name",
+                        "azure_api_version", "siliconflow_endpoint", "workers_ai_account_id", "pollinations_endpoint"}) {
+                    if (k.startsWith(source.split("_")[0]) && !o.isNull(k)) J.put(body, k, o.opt(k));
+                }
+                if (source.equals("workers_ai")) J.put(body, "workers_ai_account_id", J.str(o, "workers_ai_account_id"));
+                if (source.equals("custom")) J.put(body, "custom_auth", Requests.customAuth(o));
+                read(out, client.postObject("/api/backends/chat-completions/status", body));
+            }
+        } catch (IOException ignored) {
+            // The service is unreachable or has no list. The page's own list may still help.
+        }
+        if (!out.isEmpty()) { Collections.sort(out, String.CASE_INSENSITIVE_ORDER); return out; }
+        if (setup.isChat() && !source.equals("custom")) {
+            try { options(out, client.page(), source.equals("makersuite") ? "google" : source); } catch (IOException ignored) { }
+        }
+        return out;
+    }
+
+    private static void read(List<String> out, JSONObject reply) {
+        for (JSONObject m : J.objects(reply.optJSONArray("data"))) {
+            String id = J.str(m, "id");
+            if (!id.isEmpty() && !out.contains(id)) out.add(id);
+        }
+    }
+
+    static void options(List<String> out, String page, String name) {
+        int from = page.indexOf("id=\"model_" + name + "_select\""), to = from < 0 ? -1 : page.indexOf("</select>", from);
+        if (to < 0) return;
+        String mark = "<option value=\"";
+        for (int at = page.indexOf(mark, from); at >= 0 && at < to; at = page.indexOf(mark, at + 1)) {
+            String v = page.substring(at + mark.length(), page.indexOf('"', at + mark.length()));
+            if (!v.isEmpty() && !out.contains(v)) out.add(v);
+        }
+    }
+}

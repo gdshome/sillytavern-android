@@ -18,17 +18,25 @@ public final class Requests {
 
     private static boolean has(String text, String regex) { return Pattern.compile(regex).matcher(text).find(); }
 
-    static String chatModel(JSONObject o) {
+    static String chatModelKey(JSONObject o) {
         String s = J.str(o, "chat_completion_source", "openai");
-        String key = s.equals("makersuite") ? "google_model" : s + "_model";
-        String m = J.str(o, key);
+        return s.equals("makersuite") ? "google_model" : s + "_model";
+    }
+
+    static String textModelKey(JSONObject t) {
+        String s = J.str(t, "type", "ooba");
+        return s.equals("ooba") ? "custom_model" : s + "_model";
+    }
+
+    static String chatModel(JSONObject o) {
+        String m = J.str(o, chatModelKey(o));
         return m.equals("OR_Website") ? "" : m;
     }
 
     static String textModel(JSONObject t) {
         String s = J.str(t, "type", "ooba");
         if (s.equals("huggingface")) return "tgi";
-        return J.str(t, s.equals("ooba") ? "custom_model" : s + "_model");
+        return J.str(t, textModelKey(t));
     }
 
     public static JSONObject chat(Setup setup, Prompts p, JSONArray messages, String type, String charName, String chatId) throws StException {
@@ -180,7 +188,7 @@ public final class Requests {
         return g;
     }
 
-    private static JSONObject customAuth(JSONObject o) throws StException {
+    static JSONObject customAuth(JSONObject o) throws StException {
         JSONObject state = o.optJSONObject("custom_provider_state");
         if (state == null || state.optJSONObject("active") == null) return null;
         JSONObject active = state.optJSONObject("active"), credential = active.optJSONObject("credential");
@@ -314,7 +322,7 @@ public final class Requests {
         return g;
     }
 
-    private static String server(JSONObject t, String api) throws StException {
+    static String server(JSONObject t, String api) throws StException {
         // SillyTavern's server fills in the address of these hosted services from the type.
         if (in(api, "featherless", "mancer", "togetherai", "infermaticai", "dreamgen", "openrouter")) return HOSTED[Arrays.asList(HOSTED).indexOf(api) + 1];
         String url = J.str(J.obj(t, "server_urls"), api);

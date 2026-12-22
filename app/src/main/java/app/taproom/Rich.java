@@ -13,7 +13,20 @@ import android.text.style.TypefaceSpan;
 final class Rich {
     private Rich() { }
 
-    static CharSequence format(String source) {
+    /** Marks every place where the searched words stand. Returns the first one, or -1. */
+    static int mark(android.text.Spannable text, String query) {
+        String t = text.toString().toLowerCase(java.util.Locale.getDefault()), q = query.toLowerCase(java.util.Locale.getDefault());
+        int first = -1;
+        if (q.isEmpty() || t.length() != text.length()) return first;
+        for (int at = t.indexOf(q); at >= 0; at = t.indexOf(q, at + q.length())) {
+            if (first < 0) first = at;
+            text.setSpan(new BackgroundColorSpan(0xFFFFD54F), at, at + q.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new ForegroundColorSpan(0xFF121016), at, at + q.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return first;
+    }
+
+    static SpannableStringBuilder format(String source) {
         SpannableStringBuilder out = new SpannableStringBuilder();
         boolean code = false;
         String[] lines = source.replace("\r", "").split("\n", -1);

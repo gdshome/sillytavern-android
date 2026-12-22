@@ -143,6 +143,13 @@ public class MainActivity extends Activity {
         list.setClipToPadding(false);
         list.setPadding(0, Ui.dp(this, 4), 0, side);
         list.setOnItemClickListener(open);
+        list.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override public boolean onItemLongClick(AdapterView<?> p, View v, int i, long id) {
+                if (i >= shown.size()) return false;
+                ChatFiles.menu(MainActivity.this, shown.get(i).avatar, shown.get(i).file, new ChatFiles.Done() { @Override public void changed(String name) { load(false); } });
+                return true;
+            }
+        });
         body.addView(list, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
         progress = new ProgressBar(this);
         body.addView(progress, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
@@ -253,10 +260,11 @@ public class MainActivity extends Activity {
     private void menu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(Menu.NONE, 1, 1, "Refresh");
-        m.getMenu().add(Menu.NONE, 2, 2, "Connection settings");
+        m.getMenu().add(Menu.NONE, 3, 2, "Model, preset and persona");
+        m.getMenu().add(Menu.NONE, 2, 3, "Connection settings");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
-                if (i.getItemId() == 1) { Images.forget(); load(true); } else startActivity(new Intent(MainActivity.this, ConnectActivity.class));
+                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 3) Switcher.open(MainActivity.this, "", null); else startActivity(new Intent(MainActivity.this, ConnectActivity.class));
                 return true;
             }
         });
@@ -285,7 +293,7 @@ public class MainActivity extends Activity {
                         all.add(i);
                     }
                     try {
-                        JSONObject root = Setup.load(client).root, map = J.obj(root, "tag_map");
+                        JSONObject root = Setup.load(client, new JSONObject()).root, map = J.obj(root, "tag_map");
                         Set<String> inUse = new HashSet<String>();
                         for (Item i : all) { i.tags.addAll(J.strings(J.arr(map, i.avatar))); inUse.addAll(i.tags); }
                         for (JSONObject t : J.objects(J.arr(root, "tags"))) if (inUse.contains(J.str(t, "id"))) used.add(new String[]{J.str(t, "id"), J.str(t, "name")});

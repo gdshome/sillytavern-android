@@ -159,6 +159,13 @@ public class StClient {
         return r.body;
     }
 
+    /** SillyTavern's own page, which lists the models of services that have no list to ask for. */
+    String page() throws IOException {
+        Reply r = send("GET", "/", null, 30000);
+        if (r.code != 200) throw new StException("No page");
+        return r.text();
+    }
+
     /** The full character picture. Thumbnails are too small to fill a card or a screen. */
     public byte[] picture(String file) throws IOException {
         Reply r = send("GET", "/characters/" + URLEncoder.encode(file, "UTF-8").replace("+", "%20"), null, 30000);

@@ -4,6 +4,10 @@ An unofficial native Android client for SillyTavern. It uses the server's own HT
 
 Version 1.1 has a dark violet look with picture cards, and shows the character behind the chat. The card tabs are your own SillyTavern tags and favourites.
 
+Version 1.2 keeps replies running in the background with a notification when they finish, lets you change the model, preset and persona, and adds chat search, renaming, deleting and branches.
+
+Your model, preset and persona choices stay in the app. They are sent with each request and never written to SillyTavern's settings. A preset chosen here doesn't change the service or the model.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.
@@ -15,7 +19,7 @@ Don't open the port to the internet. Away from home, use a VPN such as Tailscale
 
 ## What it uses from SillyTavern
 
-The selected API, model, preset, prompt order, persona, author's note, lorebooks, and context and instruct templates all come from the server's saved settings. API keys stay on the server. Change these in SillyTavern; the app reads them again each time a chat is opened.
+The selected API, model, preset, prompt order, persona, author's note, lorebooks, and context and instruct templates all come from the server's saved settings. API keys stay on the server. The app reads them again each time a chat is opened. You can choose another model, preset or persona in the app.
 
 ## Not supported
 

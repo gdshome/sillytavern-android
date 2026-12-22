@@ -4,16 +4,23 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.format.DateUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -32,6 +39,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import app.taproom.core.Chat;
@@ -50,7 +58,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     private ProgressBar progress;
     /** Whether the list keeps showing the end while a reply grows. Dragging the list turns it off. */
     private boolean follow = true;
-    private boolean opened;
+    private boolean opened, visible;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -64,10 +72,11 @@ public class ChatActivity extends Activity implements Session.Screen {
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("file", session.file); }
 
-    @Override protected void onStart() { super.onStart(); session.screen = this; changed(); session.refresh(); }
+    @Override protected void onStart() { super.onStart(); visible = true; session.screen = this; changed(); session.catchUp(); session.refresh(); }
 
     @Override protected void onStop() {
         super.onStop();
+        visible = false;
         if (session.screen == this) session.screen = null;
         App.notes().edit().putString("draft:" + session.avatar, input.getText().toString()).apply();
     }
@@ -91,9 +100,11 @@ public class ChatActivity extends Activity implements Session.Screen {
         opened = false;
         problemBox.setVisibility(View.GONE);
         title.setText(name);
+        if (finding != null) endFind();
         backdrop();
         if (!s.loaded && !s.busy) s.open(startNew);
         changed();
+        if (visible) s.catchUp();
     }
 
     /** Puts the character's picture behind the whole window, so that the keyboard doesn't squeeze it. */
@@ -125,11 +136,45 @@ public class ChatActivity extends Activity implements Session.Screen {
         model.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         words.addView(title);
         words.addView(model);
+        words.setBackground(Ui.press(this, null, 12));
+        words.setMinimumHeight(Ui.dp(this, 48));
+        words.setGravity(Gravity.CENTER_VERTICAL);
+        words.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setup(); } });
         top.addView(words, Ui.grow(Ui.WRAP));
         final ImageButton more = Ui.icon(this, R.drawable.ic_more, "Chat options", Ui.TEXT);
         more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { menu(more); } });
         top.addView(more);
         page.addView(top);
+
+        LinearLayout find = Ui.row(this);
+        find.setPadding(Ui.dp(this, 12), 0, 0, Ui.dp(this, 4));
+        findText = Ui.field(this, "Search this chat", InputType.TYPE_CLASS_TEXT);
+        findText.setSingleLine(true);
+        findText.setBackground(Ui.round(this, 0xE62E2A3B, 24));
+        findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        findText.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int id, KeyEvent e) { if (e == null || e.getAction() == KeyEvent.ACTION_DOWN) step(-1); return true; }
+        });
+        findText.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence t, int x, int y, int z) { }
+            @Override public void onTextChanged(CharSequence t, int x, int y, int z) { }
+            @Override public void afterTextChanged(Editable e) { if (finding != null) { finding = e.toString().trim(); search(); } }
+        });
+        find.addView(findText, Ui.grow(Ui.WRAP));
+        findCount = Ui.text(this, "", 14, Ui.TEXT);
+        findCount.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        findCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        find.addView(findCount);
+        ImageButton up = Ui.icon(this, R.drawable.ic_up, "Earlier match", Ui.TEXT), down = Ui.icon(this, R.drawable.ic_down, "Later match", Ui.TEXT), shut = Ui.icon(this, R.drawable.ic_close, "Close search", Ui.TEXT);
+        up.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { step(-1); } });
+        down.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { step(1); } });
+        shut.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { endFind(); } });
+        find.addView(up);
+        find.addView(down);
+        find.addView(shut);
+        find.setVisibility(View.GONE);
+        findBar = find;
+        page.addView(find);
 
         FrameLayout body = new FrameLayout(this);
         list = new ListView(this);
@@ -186,6 +231,87 @@ public class ChatActivity extends Activity implements Session.Screen {
         setContentView(page);
     }
 
+    // ---- Search in the chat ----
+
+    /** The searched words, or null while the search is closed. */
+    private String finding;
+    private final List<Integer> hits = new ArrayList<Integer>();
+    private int hit = -1;
+    private View findBar;
+    private EditText findText;
+    private TextView findCount;
+
+    private void startFind() {
+        finding = "";
+        findText.setText("");
+        findBar.setVisibility(View.VISIBLE);
+        findText.requestFocus();
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(findText, 0);
+        search();
+    }
+
+    private void endFind() {
+        finding = null;
+        hits.clear();
+        hit = -1;
+        Ui.hideKeyboard(this);
+        findBar.setVisibility(View.GONE);
+        adapter.notifyDataSetChanged();
+    }
+
+    /** Finds the messages with these words and goes to the latest one. */
+    private void search() {
+        collect();
+        hit = hits.size() - 1;
+        reach();
+    }
+
+    private void collect() {
+        hits.clear();
+        String q = finding.toLowerCase(Locale.getDefault());
+        if (!q.isEmpty()) for (int i = 0; i < session.rows.size(); i++) if (session.rows.get(i).text.toLowerCase(Locale.getDefault()).contains(q)) hits.add(i);
+    }
+
+    private void step(int by) {
+        if (hits.isEmpty()) return;
+        hit = (hit + by + hits.size()) % hits.size();
+        reach();
+    }
+
+    private void reach() {
+        findCount.setText(finding.isEmpty() ? "" : hits.isEmpty() ? "None" : (hit + 1) + "/" + hits.size());
+        adapter.notifyDataSetChanged();
+        if (hit < 0) return;
+        follow = false;
+        final int row = hits.get(hit);
+        list.setSelectionFromTop(row, Ui.dp(this, 8));
+        // In a long message the words can be far below its start.
+        list.post(new Runnable() {
+            @Override public void run() {
+                View v = list.getChildAt(row - list.getFirstVisiblePosition());
+                if (finding == null || v == null || !(v.getTag() instanceof Holder)) return;
+                Holder h = (Holder) v.getTag();
+                if (h.found < 0 || h.text.getLayout() == null || h.found > h.text.length()) return;
+                int down = h.text.getLayout().getLineTop(h.text.getLayout().getLineForOffset(h.found));
+                if (down > list.getHeight() / 2) list.setSelectionFromTop(row, list.getHeight() / 3 - down);
+            }
+        });
+    }
+
+    @Override public void onBackPressed() { if (finding != null) endFind(); else super.onBackPressed(); }
+
+    /** Asks once for leave to show a notification when a reply finishes in the background. */
+    private void askToNotify() {
+        String p = "android.permission.POST_NOTIFICATIONS";
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED || App.notes().getBoolean("askedToNotify", false)) return;
+        App.notes().edit().putBoolean("askedToNotify", true).apply();
+        requestPermissions(new String[]{p}, 1);
+    }
+
+    private void setup() {
+        Switcher.open(this, session.locked, new Runnable() { @Override public void run() { session.refresh(); } });
+    }
+
     private void sendOrStop() {
         if (session.busy) { if (!session.writing.isEmpty()) session.stop(); return; }
         if (!session.loaded) return;
@@ -198,7 +324,9 @@ public class ChatActivity extends Activity implements Session.Screen {
             return;
         }
         input.setText("");
+        if (finding != null) endFind();
         session.send(text);
+        askToNotify();
     }
 
     private void again() {
@@ -216,6 +344,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         boolean writing = session.busy && !session.writing.isEmpty();
         send.setImageResource(writing ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(writing ? "Stop" : "Send");
+        if (finding != null) { collect(); hit = Math.min(hit, hits.size() - 1); }
         adapter.notifyDataSetChanged();
         if (session.loaded && !opened) { opened = true; follow = true; }
         toEnd();
@@ -248,6 +377,9 @@ public class ChatActivity extends Activity implements Session.Screen {
         PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(Menu.NONE, 1, 1, "New chat");
         m.getMenu().add(Menu.NONE, 2, 2, "All chats");
+        m.getMenu().add(Menu.NONE, 6, 3, "Search this chat");
+        m.getMenu().add(Menu.NONE, 7, 3, "Model, preset and persona");
+        if (!session.parent.isEmpty()) m.getMenu().add(Menu.NONE, 8, 3, "Back to the original chat");
         m.getMenu().add(Menu.NONE, 3, 3, "Write my message for me");
         final boolean plain = App.notes().getBoolean("plain", false);
         m.getMenu().add(Menu.NONE, 5, 4, plain ? "Show background picture" : "Hide background picture");
@@ -255,11 +387,14 @@ public class ChatActivity extends Activity implements Session.Screen {
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
                 if (i.getItemId() == 5) { App.notes().edit().putBoolean("plain", !plain).apply(); backdrop(); return true; }
+                if (i.getItemId() == 6) { if (session.loaded) startFind(); return true; }
+                if (i.getItemId() == 7) { setup(); return true; }
                 if (session.busy) { Toast.makeText(ChatActivity.this, "Wait for the reply, or stop it first.", Toast.LENGTH_SHORT).show(); return true; }
                 switch (i.getItemId()) {
                     case 1: attach(session.avatar, session.name, "", true); break;
                     case 2: chats(); break;
-                    case 3: if (session.loaded) session.generate(Prompts.IMPERSONATE); break;
+                    case 8: attach(session.avatar, session.name, session.parent, false); break;
+                    case 3: if (session.loaded) session.generate(Prompts.IMPERSONATE); askToNotify(); break;
                     default: if (session.loaded) session.refresh(); else session.open(false); break;
                 }
                 return true;
@@ -268,34 +403,41 @@ public class ChatActivity extends Activity implements Session.Screen {
         m.show();
     }
 
+    private Picker files;
+
     private void chats() {
         final Session s = session;
+        files = new Picker(this, "Chats with " + s.name, s.file, false, new Picker.Chosen() {
+            @Override public void on(Picker.Option o) { if (session == s && !o.value.equals(s.file) && !s.busy) attach(s.avatar, s.name, o.value, false); }
+        }).withMenu(new Picker.Chosen() {
+            @Override public void on(final Picker.Option o) {
+                ChatFiles.menu(ChatActivity.this, s.avatar, o.value, new ChatFiles.Done() {
+                    @Override public void changed(String name) {
+                        if (session != s) return;
+                        if (files != null) files.close();
+                        // The open chat moves to its new name, or to the latest chat that is left.
+                        if (o.value.equals(s.file)) attach(s.avatar, s.name, name == null ? "" : name, false); else chats();
+                    }
+                });
+            }
+        }).show();
+        final Picker p = files;
         App.IO.execute(new Runnable() {
             @Override public void run() {
-                final List<String> files = new ArrayList<String>();
-                final List<CharSequence> labels = new ArrayList<CharSequence>();
-                String failed = null;
+                final List<Picker.Option> all = new ArrayList<Picker.Option>();
+                String failed = "";
                 try {
                     for (JSONObject c : Chat.list(App.client(), s.avatar)) {
                         String file = Chat.plainName(J.str(c, "file_name")), last = J.str(c, "mes").replaceAll("[*#`\\s]+", " ").trim();
                         long t = Chat.when(c.opt("last_mes"));
-                        files.add(file);
-                        labels.add((file.equals(s.file) ? "● " : "") + (t > 0 ? DateUtils.formatDateTime(ChatActivity.this, t, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL) + " · " : "")
-                                + J.integer(c, "chat_items", 0) + " messages\n" + (last.length() > 90 ? last.substring(0, 90) + "…" : last));
+                        all.add(new Picker.Option(file, file, (t > 0 ? DateUtils.formatDateTime(ChatActivity.this, t, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL) + " · " : "")
+                                + J.integer(c, "chat_items", 0) + " messages · " + last));
                     }
                 } catch (IOException e) {
                     failed = Ui.message(e);
                 }
                 final String problem = failed;
-                App.MAIN.post(new Runnable() {
-                    @Override public void run() {
-                        if (isDestroyed() || session != s) return;
-                        if (problem != null) { problem(problem, null); return; }
-                        new AlertDialog.Builder(ChatActivity.this).setTitle("Chats with " + s.name).setItems(labels.toArray(new CharSequence[0]), new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int i) { if (!files.get(i).equals(session.file) && !session.busy) attach(s.avatar, s.name, files.get(i), false); }
-                        }).setNegativeButton("Close", null).show();
-                    }
-                });
+                App.MAIN.post(new Runnable() { @Override public void run() { if (p.open()) p.fill(all, problem); } });
             }
         });
     }
@@ -309,6 +451,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         names.add("Edit");
         if (last && !r.hidden && (r.mine || index > 0)) names.add(r.mine ? "Get a reply" : "Write another version");
         if (last && !r.mine && !r.hidden) names.add("Continue this reply");
+        names.add("Branch from here");
         names.add("Delete");
         if (!last) names.add("Delete from here down");
         new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
@@ -318,6 +461,13 @@ public class ChatActivity extends Activity implements Session.Screen {
                 else if (a.equals("Edit")) edit(index, r.text);
                 else if (a.startsWith("Get") || a.startsWith("Write")) { follow = true; session.retry(); }
                 else if (a.startsWith("Continue")) { follow = true; session.generate(Prompts.CONTINUE); }
+                else if (a.startsWith("Branch")) session.branch(index, new Session.Branched() {
+                    @Override public void to(String file) {
+                        if (isDestroyed()) return;
+                        attach(session.avatar, session.name, file, false);
+                        Toast.makeText(ChatActivity.this, "You're in a new branch. The original chat is unchanged.", Toast.LENGTH_LONG).show();
+                    }
+                });
                 else delete(index, a.length() > 6);
             }
         }).show();
@@ -352,6 +502,8 @@ public class ChatActivity extends Activity implements Session.Screen {
         TextView time, name, thoughts, text, count;
         ImageButton left, right;
         int position;
+        /** Where the searched words first stand in the text, or -1. */
+        int found = -1;
     }
 
     private final class Rows extends BaseAdapter {
@@ -461,7 +613,12 @@ public class ChatActivity extends Activity implements Session.Screen {
             h.bubble.setAlpha(r != null && r.hidden ? 0.6f : 1f);
             h.thoughts.setVisibility(thoughts.isEmpty() ? View.GONE : View.VISIBLE);
             if (!thoughts.isEmpty()) h.thoughts.setText(openThoughts.contains(i) ? "Hide reasoning\n\n" + thoughts : writing && text.isEmpty() ? "Reasoning… Tap to read" : "Show reasoning");
-            h.text.setText(writing && text.trim().isEmpty() ? (thoughts.isEmpty() ? "Writing…" : "") : Rich.format(text));
+            if (writing && text.trim().isEmpty()) h.text.setText(thoughts.isEmpty() ? "Writing…" : "");
+            else {
+                android.text.SpannableStringBuilder shown = Rich.format(text);
+                h.found = finding == null ? -1 : Rich.mark(shown, finding);
+                h.text.setText(shown);
+            }
             boolean greeting = session.rows.size() == 1;
             boolean choices = end && !writing && r != null && !mine && !r.hidden && (!greeting || r.swipes > 1);
             h.swipes.setVisibility(choices ? View.VISIBLE : View.GONE);

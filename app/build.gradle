@@ -6,9 +6,10 @@ android {
     defaultConfig {
         applicationId "app.taproom"
         minSdk 23
-        targetSdk 34
-        versionCode 2
-        versionName "1.1"
+        // 34 would also need a service type in the manifest, which the free build tools can't write.
+        targetSdk 33
+        versionCode 3
+        versionName "1.2"
     }
     signingConfigs {
         own { storeFile file("../taproom.jks"); storePassword System.getenv("TAPROOM_KEY_PASSWORD"); keyAlias "taproom"; keyPassword System.getenv("TAPROOM_KEY_PASSWORD") }

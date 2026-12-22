@@ -56,8 +56,69 @@ public class Chat {
 
     public static Chat open(StClient client, JSONObject character, String file) throws IOException {
         Chat c = new Chat(client, character, plainName(file));
-        c.adopt(c.fetch());
+        JSONArray saved = c.fetch();
+        // SillyTavern answers a missing file with an empty chat. Opening that would bring a deleted chat back at the next save.
+        if (saved.length() == 0) throw new StException("This chat isn't on the server any more. It may have been renamed or deleted.");
+        c.adopt(saved);
         return c;
+    }
+
+    private static List<String> names(StClient client, String avatar) throws IOException {
+        List<String> out = new ArrayList<String>();
+        for (JSONObject c : list(client, avatar)) out.add(plainName(J.str(c, "file_name")));
+        return out;
+    }
+
+    /** Renames a chat file. Returns the name that the server gave it. */
+    public static String rename(StClient client, String avatar, String file, String name) throws IOException {
+        String old = plainName(file), wanted = name.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", " ").trim();
+        if (wanted.isEmpty()) throw new StException("Enter a name for the chat.");
+        if (wanted.equals(old)) return old;
+        for (String n : names(client, avatar)) if (n.equalsIgnoreCase(wanted)) throw new StException("There is already a chat with that name.");
+        JSONObject r = client.postObject("/api/chats/rename", J.of("is_group", false, "avatar_url", avatar, "original_file", old + ".jsonl", "renamed_file", wanted + ".jsonl"));
+        String now = J.str(r, "sanitizedFileName", wanted);
+        moveCurrent(client, avatar, old, now);
+        return now;
+    }
+
+    public static void remove(StClient client, String avatar, String file) throws IOException {
+        String old = plainName(file);
+        client.postObject("/api/chats/delete", J.of("avatar_url", avatar, "chatfile", old + ".jsonl"));
+        List<String> rest = names(client, avatar);
+        if (!rest.isEmpty()) moveCurrent(client, avatar, old, rest.get(0));
+    }
+
+    /** The card remembers which chat the web interface opens. It must not point to a file that is gone. */
+    private static void moveCurrent(StClient client, String avatar, String old, String now) {
+        try {
+            if (J.str(character(client, avatar), "chat").equals(old)) client.postObject("/api/characters/merge-attributes", J.of("avatar", avatar, "chat", now));
+        } catch (IOException ignored) {
+            // The chat itself was changed. The web interface only starts on another chat than expected.
+        }
+    }
+
+    /** Copies the chat up to and including one message into a new file and returns its name. */
+    public String branch(int index) throws IOException {
+        check();
+        if (index < 0 || index >= messages.size()) throw new StException("That message isn't there any more.");
+        List<String> taken = names(client, avatar);
+        String base = file.replaceAll(" - Branch #\\d+$", "").replaceAll("^Branch #\\d+ - ", ""), name;
+        int n = 1;
+        do name = base + " - Branch #" + n++; while (taken.contains(name));
+        Chat copy = new Chat(client, character, name);
+        copy.fresh = true;
+        copy.header = J.copy(header);
+        J.put(copy.metadata(), "main_chat", file);
+        J.put(copy.metadata(), "integrity", UUID.randomUUID().toString());
+        for (int i = 0; i <= index; i++) copy.messages.add(J.copy(messages.get(i)));
+        copy.save();
+        JSONObject m = messages.get(index);
+        if (m.optJSONObject("extra") == null) J.put(m, "extra", new JSONObject());
+        JSONObject extra = m.optJSONObject("extra");
+        if (extra.optJSONArray("branches") == null) J.put(extra, "branches", new JSONArray());
+        extra.optJSONArray("branches").put(name);
+        save();
+        return name;
     }
 
     /** Starts a chat with the character's greeting and saves it. */

@@ -62,7 +62,8 @@ final class Session {
     void open(final boolean startNew) {
         work("", null, new Job() {
             @Override public void run() throws IOException {
-                setup = Setup.load(client);
+                fresh = true;
+                setup = Setup.load(client, Switcher.choices());
                 JSONObject character = Chat.character(client, avatar);
                 if (J.str(character, "name").isEmpty()) throw new StException("This character isn't on the server any more.");
                 String want = file;
@@ -82,14 +83,47 @@ final class Session {
         thread.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    Setup s = Setup.load(client);
+                    fresh = true;
+                    Setup s = Setup.load(client, Switcher.choices());
                     boolean changed = chat.refresh();
-                    boolean other = !s.model().equals(setup.model()) || !s.api.equals(setup.api);
+                    String before = label();
                     setup = s;
-                    if (changed || other) publish();
+                    if (changed || !before.equals(label())) publish();
                 } catch (IOException ignored) {
+                    fresh = false;
                     // The next action reports the problem if it is still there.
                 }
+            }
+        });
+    }
+
+    private volatile boolean fresh;
+
+    /** The person picked another model, preset or persona, so the next message must read the setup again. */
+    void stale() { fresh = false; }
+
+    private void current() throws IOException {
+        if (fresh) return;
+        // Set first, so that a choice made while this loads is noticed next time.
+        fresh = true;
+        try { setup = Setup.load(client, Switcher.choices()); } catch (IOException e) { fresh = false; throw e; }
+    }
+
+    /** What the header shows. Runs on the chat's thread. */
+    private String label() {
+        if (setup == null) return "";
+        if (setup.unsupported() != null) return "API not supported";
+        String name = chat == null ? "" : J.str(setup.persona(chat.metadata()), "name");
+        return (setup.model().isEmpty() ? setup.source() : setup.model()) + (name.isEmpty() ? "" : " · " + name);
+    }
+
+    interface Branched { void to(String file); }
+
+    void branch(final int index, final Branched done) {
+        work("", null, new Job() {
+            @Override public void run() throws IOException {
+                final String name = chat.branch(index);
+                App.MAIN.post(new Runnable() { @Override public void run() { done.to(name); } });
             }
         });
     }
@@ -97,6 +131,7 @@ final class Session {
     void send(final String text) {
         work(Prompts.NORMAL, text, new Job() {
             @Override public void run() throws IOException {
+                current();
                 chat.say(text, setup);
                 publish();
                 accepted();
@@ -112,7 +147,7 @@ final class Session {
     }
 
     void generate(final String type) {
-        work(type, null, new Job() { @Override public void run() throws IOException { reply(type); } });
+        work(type, null, new Job() { @Override public void run() throws IOException { current(); reply(type); } });
     }
 
     void swipeTo(final int id) { work("", null, new Job() { @Override public void run() throws IOException { chat.swipeTo(id); } }); }
@@ -134,7 +169,7 @@ final class Session {
             }
         });
         if (type.equals(Prompts.IMPERSONATE) && !text.isEmpty()) App.MAIN.post(new Runnable() {
-            @Override public void run() { if (screen != null) screen.suggestion(text); }
+            @Override public void run() { if (screen != null) screen.suggestion(text); else suggested = text; }
         });
     }
 
@@ -151,6 +186,9 @@ final class Session {
         liveThoughts = "";
         kept = false;
         cancel = new StClient.Cancel();
+        missed = null;
+        final boolean asked = !type.isEmpty();
+        if (asked) Keeper.begin(App.context(), this);
         if (screen != null) screen.changed();
         thread.execute(new Runnable() {
             @Override public void run() {
@@ -159,14 +197,23 @@ final class Session {
                 final String shown = problem;
                 final List<Row> now = copy();
                 final boolean ready = chat != null;
-                final String back = kept ? null : unsent;
+                final String back = kept ? null : unsent, title = label(), from = chat == null ? "" : J.str(chat.metadata(), "main_chat"), tied = chat == null ? "" : J.str(chat.metadata(), "persona");
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
+                        String kind = writing;
                         busy = false;
                         writing = "";
                         loaded = ready;
-                        take(now);
-                        if (screen == null) return;
+                        parent = from;
+                        locked = tied;
+                        take(now, title);
+                        if (asked) Keeper.end(App.context(), Session.this);
+                        if (screen == null) {
+                            missed = shown;
+                            unsentText = back;
+                            if (asked && !cancel.isCancelled()) announce(kind, shown);
+                            return;
+                        }
                         screen.changed();
                         if (shown != null) screen.problem(shown, back);
                     }
@@ -177,13 +224,37 @@ final class Session {
 
     private void publish() {
         final List<Row> now = copy();
-        App.MAIN.post(new Runnable() { @Override public void run() { take(now); if (screen != null) screen.changed(); } });
+        final String title = label();
+        App.MAIN.post(new Runnable() { @Override public void run() { take(now, title); if (screen != null) screen.changed(); } });
     }
 
-    private void take(List<Row> now) {
+    /** What happened while no screen was watching. The screen shows it when it comes back. */
+    private String missed, unsentText, suggested;
+    /** The chat that this one was branched from, or empty. */
+    String parent = "";
+    /** The persona that SillyTavern tied to this chat, or empty. */
+    String locked = "";
+
+    void catchUp() {
+        Keeper.seen(App.context(), this);
+        String s = suggested, m = missed, u = unsentText;
+        suggested = null;
+        missed = null;
+        unsentText = null;
+        if (s != null) screen.suggestion(s);
+        if (m != null) screen.problem(m, u);
+    }
+
+    private void announce(String kind, String problem) {
+        if (problem != null) Keeper.tell(App.context(), this, "No reply from " + name, problem);
+        else if (kind.equals(Prompts.IMPERSONATE)) Keeper.tell(App.context(), this, "Your message to " + name + " is ready", suggested == null ? "" : suggested);
+        else if (!rows.isEmpty()) Keeper.tell(App.context(), this, name, rows.get(rows.size() - 1).text);
+    }
+
+    private void take(List<Row> now, String title) {
         rows = now;
         if (chat != null) file = chat.file;
-        if (setup != null) model = setup.unsupported() != null ? "API not supported" : setup.model().isEmpty() ? setup.source() : setup.model();
+        if (!title.isEmpty()) model = title;
     }
 
     private List<Row> copy() {
