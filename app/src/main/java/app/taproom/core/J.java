@@ -67,6 +67,12 @@ public final class J {
         return o;
     }
 
+    /** Adds keys whose value is null, which of() leaves out. */
+    static JSONObject nulls(JSONObject o, String... keys) {
+        try { for (String k : keys) o.put(k, JSONObject.NULL); } catch (JSONException e) { throw new IllegalStateException(e); }
+        return o;
+    }
+
     public static java.util.List<String> names(JSONObject o) { return strings(o.names()); }
 
     public static JSONObject copy(JSONObject o) {

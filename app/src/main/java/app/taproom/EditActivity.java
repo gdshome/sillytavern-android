@@ -34,6 +34,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
+import app.taproom.core.Books;
 import app.taproom.core.Chat;
 import app.taproom.core.J;
 import app.taproom.core.StClient;
@@ -59,6 +60,10 @@ public class EditActivity extends Activity {
     /** Tag names: on the character when it was opened, chosen now, all that exist, and those written in the card itself. */
     private List<String> before = new ArrayList<String>(), chosen = new ArrayList<String>(), all = new ArrayList<String>(), inCard = new ArrayList<String>();
     private File newPicture;
+    /** The lorebook on the card and the chosen one. INSIDE stands for the one that the card itself brings. */
+    private String bookBefore = "", book = "";
+    private static final String INSIDE = "\u0000";
+    private TextView bookView;
     private boolean busy;
     private Bundle kept;
 
@@ -137,6 +142,15 @@ public class EditActivity extends Activity {
         LinearLayout.LayoutParams fp = Ui.size(Ui.FILL, Ui.WRAP);
         fp.topMargin = Ui.dp(this, 12);
         form.addView(find, fp);
+
+        heading("Lorebook", "");
+        bookView = Ui.text(this, "", 16, Ui.TEXT);
+        bookView.setGravity(Gravity.CENTER_VERTICAL);
+        bookView.setMinHeight(Ui.dp(this, 48));
+        bookView.setBackground(Ui.press(this, Ui.round(this, Ui.RAISED, 14), 14));
+        bookView.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        bookView.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { books(); } });
+        form.addView(bookView, Ui.size(Ui.FILL, Ui.WRAP));
 
         for (int i = 0; i < texts.length; i++) {
             heading(TITLES[i], NOTES[i]);
@@ -225,10 +239,38 @@ public class EditActivity extends Activity {
             String was = kept == null ? null : kept.getString("text" + i);
             texts[i].setText(was != null ? was : part(c, i));
         }
+        bookBefore = book = J.str(J.obj(J.obj(c, "data"), "extensions"), "world");
+        if (kept != null && kept.getString("book") != null) book = kept.getString("book");
+        bookLine();
         if (kept != null && kept.getStringArrayList("tags") != null) chosen = kept.getStringArrayList("tags");
         kept = null;
         form.setVisibility(View.VISIBLE);
         chips();
+    }
+
+    // ---- Lorebook ----
+
+    private void bookLine() {
+        bookView.setText(book.equals(INSIDE) ? "The one in this card (set up when you save)" : !book.isEmpty() ? book : Chat.bookWaits(card) ? "None. This card brings its own. Tap to set it up." : "None");
+        bookView.setContentDescription("Lorebook: " + bookView.getText());
+    }
+
+    private void books() {
+        if (busy) return;
+        final Picker p = new Picker(this, "Lorebook", book.isEmpty() ? "-none" : book, false, new Picker.Chosen() { @Override public void on(Picker.Option o) { book = o.value.equals("-none") ? "" : o.value; bookLine(); } }).show();
+        Lorebooks.start(this, new Lorebooks.Work() {
+            private List<String> names;
+            @Override void run(StClient c) throws IOException { names = Books.list(c).names; }
+            @Override void failed(String problem) { if (p.open()) p.fill(new ArrayList<Picker.Option>(), problem); }
+            @Override void done() {
+                if (!p.open()) return;
+                List<Picker.Option> out = new ArrayList<Picker.Option>();
+                if (Chat.bookWaits(card)) out.add(new Picker.Option(INSIDE, "The one in this card", "Becomes a lorebook of its own"));
+                out.add(new Picker.Option("-none", "None", ""));
+                for (String n : names) out.add(new Picker.Option(n, n, ""));
+                p.fill(out, "");
+            }
+        });
     }
 
     // ---- Tags ----
@@ -337,7 +379,7 @@ public class EditActivity extends Activity {
         return o;
     }
 
-    private boolean changed() { return card != null && (edited().length() > 0 || !added().isEmpty() || !removed().isEmpty() || newPicture != null); }
+    private boolean changed() { return card != null && (edited().length() > 0 || !added().isEmpty() || !removed().isEmpty() || newPicture != null || !book.equals(bookBefore)); }
 
     private void save(final boolean anyway) {
         if (busy || card == null) return;
@@ -351,10 +393,12 @@ public class EditActivity extends Activity {
         final JSONObject texts = edited(), old = card;
         final List<String> add = added(), remove = removed(), wanted = new ArrayList<String>(chosen);
         final File face = newPicture;
+        final String world = book, worldBefore = bookBefore;
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 String failed = null;
                 boolean clash = false, wrote = false, drawn = false, tagged = false;
+                String linked = null;
                 try {
                     if (texts.length() > 0 && !anyway) {
                         JSONObject now = Chat.character(client, avatar);
@@ -365,12 +409,13 @@ public class EditActivity extends Activity {
                         wrote = true;
                         if (face != null) Chat.avatar(client, avatar, face, face.getName().endsWith(".png") ? "png" : "jpg");
                         drawn = true;
+                        if (!world.equals(worldBefore)) { if (world.equals(INSIDE)) linked = Books.unpack(client, Chat.character(client, avatar)); else { Books.link(client, avatar, world); linked = world; } }
                         if (!add.isEmpty() || !remove.isEmpty()) Tags.change(client, avatar, add, remove);
                         tagged = true;
                         Images.note(Collections.singletonList(Chat.character(client, avatar)));
                     }
                 } catch (IOException e) { if (!tagged) failed = Ui.message(e); }
-                final String problem = failed;
+                final String problem = failed, joined = linked;
                 final boolean conflict = clash, text = wrote, image = drawn, tag = tagged;
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
@@ -382,8 +427,9 @@ public class EditActivity extends Activity {
                         // What is saved already counts as the new starting point, so a second try sends only the rest.
                         if (text) for (int i = 0; i < Chat.PARTS.length; i++) if (texts.has(Chat.PARTS[i])) { J.put(card, Chat.PARTS[i], J.str(texts, Chat.PARTS[i])); if (card.optJSONObject("data") != null) J.put(J.obj(card, "data"), Chat.PARTS[i], J.str(texts, Chat.PARTS[i])); }
                         if (tag) before = wanted;
+                        if (joined != null) { bookBefore = book = joined; J.put(J.obj(J.obj(card, "data"), "extensions"), "world", joined); bookLine(); }
                         if (conflict) { clash(); return; }
-                        if (problem != null) { say((text && texts.length() > 0 || image && face != null ? "Only a part was saved. " : "Nothing was saved. ") + problem); note.getParent().requestChildFocus(note, note); return; }
+                        if (problem != null) { say((text && texts.length() > 0 || image && face != null || joined != null ? "Only a part was saved. " : "Nothing was saved. ") + problem); note.getParent().requestChildFocus(note, note); return; }
                         Toast.makeText(EditActivity.this, name + " was saved.", Toast.LENGTH_SHORT).show();
                         finish();
                     }
@@ -416,6 +462,7 @@ public class EditActivity extends Activity {
             if (now.equals(part(card, i)) || (size += now.length()) > 150000) continue;
             b.putString("text" + i, now);
         }
+        b.putString("book", book);
         b.putStringArrayList("tags", new ArrayList<String>(chosen));
     }
 

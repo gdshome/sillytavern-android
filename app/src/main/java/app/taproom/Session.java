@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import app.taproom.core.Chat;
 import app.taproom.core.Display;
 import app.taproom.core.J;
+import app.taproom.core.Memory;
 import app.taproom.core.Painter;
 import app.taproom.core.Prompts;
 import app.taproom.core.Setup;
@@ -50,7 +51,7 @@ final class Session {
     String model = "";
     List<Row> rows = Collections.emptyList();
     boolean loaded, busy;
-    static final String PICTURE = "picture";
+    static final String PICTURE = "picture", MEMORY = "memory";
     /** What is being generated: a Prompts type, PICTURE, or empty. */
     String writing = "";
     volatile String liveText = "", liveThoughts = "";
@@ -222,6 +223,40 @@ final class Session {
         });
     }
 
+    // ---- Steering ----
+
+    /** The author's note of this chat under SillyTavern's names, and memory, memory_on, memory_auto and memory_every. */
+    JSONObject steer = new JSONObject();
+
+    private JSONObject steering() {
+        if (chat == null || setup == null) return new JSONObject();
+        JSONObject m = chat.metadata(), n = setup.note;
+        return J.of("note_prompt", J.str(m, "note_prompt", J.str(n, "default")), "note_position", J.integer(m, "note_position", J.integer(n, "defaultPosition", 1)), "note_depth", J.integer(m, "note_depth", J.integer(n, "defaultDepth", 4)),
+                "note_interval", J.integer(m, "note_interval", J.integer(n, "defaultInterval", 1)), "note_role", J.integer(m, "note_role", J.integer(n, "defaultRole", 0)),
+                "memory", Memory.latest(chat.messages), "memory_on", Memory.on(setup), "memory_auto", automatic(), "memory_every", J.integer(Memory.settings(setup), "promptInterval", 10));
+    }
+
+    /** The person's choice in this app, or else what SillyTavern is set to. */
+    private boolean automatic() { return Memory.on(setup) && App.notes().getBoolean("memoryAuto", Memory.automatic(setup)); }
+
+    /** The choice about automatic updates was changed. */
+    void steered() { J.put(steer, "memory_auto", App.notes().getBoolean("memoryAuto", false)); }
+
+    void hide(final int index, final boolean hidden) { work("", null, new Job() { @Override public void run() throws IOException { chat.hide(index, hidden); } }); }
+
+    void note(final JSONObject values) { work("", null, new Job() { @Override public void run() throws IOException { chat.note(values); } }); }
+
+    void summary(final String text) { work("", null, new Job() { @Override public void run() throws IOException { chat.setSummary(text); } }); }
+
+    /** silent is for updates that nobody asked for. When one fails, the next reply tries again. */
+    void summarize(final boolean silent) {
+        work(MEMORY, null, new Job() {
+            @Override public void run() throws IOException {
+                try { current(); chat.summarize(setup, cancel); } catch (IOException e) { if (!silent) throw e; }
+            }
+        });
+    }
+
     void clearBackground() { work("", null, new Job() { @Override public void run() throws IOException { chat.clearBackground(); } }); }
 
     /** Whether the person spoke last. Pictures and other messages that the model doesn't see don't count. */
@@ -263,7 +298,7 @@ final class Session {
     /** The server has the person's message, so it must not go back into the text box if the reply fails. */
     private void accepted() { kept = true; }
 
-    private void work(String type, final String unsent, final Job job) {
+    private void work(final String type, final String unsent, final Job job) {
         if (busy) return;
         busy = true;
         undo = null;
@@ -283,6 +318,8 @@ final class Session {
                 final String shown = problem;
                 final List<Row> now = copy();
                 final boolean ready = chat != null;
+                final JSONObject steered = steering();
+                final boolean due = ready && problem == null && !cancel.isCancelled() && (type.equals(Prompts.NORMAL) || type.equals(Prompts.SWIPE) || type.equals(Prompts.CONTINUE)) && automatic() && chat.summaryDue(setup);
                 final String behind = ready ? chat.background() : "";
                 final String back = kept ? null : unsent, title = label(), from = chat == null ? "" : J.str(chat.metadata(), "main_chat"), tied = chat == null ? "" : J.str(chat.metadata(), "persona");
                 App.MAIN.post(new Runnable() {
@@ -295,6 +332,7 @@ final class Session {
                         if (ready) {
                             parent = from;
                             background = behind;
+                            steer = steered;
                             locked = tied;
                             take(now, title);
                         }
@@ -302,11 +340,13 @@ final class Session {
                         if (screen == null) {
                             missed = shown;
                             unsentText = back;
-                            if (asked && !cancel.isCancelled()) announce(kind, shown);
+                            if (asked && !cancel.isCancelled() && !kind.equals(MEMORY)) announce(kind, shown);
+                            if (due) summarize(true);
                             return;
                         }
                         screen.changed();
                         if (shown != null) screen.problem(shown, back);
+                        else if (due) summarize(true);
                     }
                 });
                 if (ready && problem == null) { if (asked) latest = true; shelve(now, title); }
@@ -317,7 +357,8 @@ final class Session {
     private void publish() {
         final List<Row> now = copy();
         final String title = label(), behind = chat == null ? "" : chat.background();
-        App.MAIN.post(new Runnable() { @Override public void run() { background = behind; take(now, title); if (screen != null) screen.changed(); } });
+        final JSONObject steered = steering();
+        App.MAIN.post(new Runnable() { @Override public void run() { background = behind; steer = steered; take(now, title); if (screen != null) screen.changed(); } });
     }
 
     /** What happened while no screen was watching. The screen shows it when it comes back. */

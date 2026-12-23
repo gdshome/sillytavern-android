@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 final StringBuilder failed = new StringBuilder();
-                final List<String> books = new ArrayList<String>();
+                final List<String> books = new ArrayList<String>(), owners = new ArrayList<String>();
                 String avatar = "", name = "";
                 int done = 0;
                 try {
@@ -288,7 +288,7 @@ public class MainActivity extends Activity {
                             done++;
                             JSONObject c = Chat.character(client, avatar);
                             name = J.str(c, "name");
-                            if (Chat.bookWaits(c)) books.add(name);
+                            if (Chat.bookWaits(c)) { books.add(name); owners.add(avatar); }
                         } catch (IOException e) {
                             failed.append(failed.length() > 0 ? "\n\n" : "").append(title.isEmpty() ? "" : title + ": ").append(Ui.message(e));
                         } finally { if (f != null) f.delete(); }
@@ -301,7 +301,7 @@ public class MainActivity extends Activity {
                         importing = false;
                         String text = count == 0 ? "" : count == 1 ? (called.isEmpty() ? "The character" : called) + " was added." : count + " characters were added.";
                         if (failed.length() > 0) text += (text.isEmpty() ? "" : "\n\n") + failed;
-                        if (!books.isEmpty()) text += "\n\n" + (books.size() == 1 ? books.get(0) + "'s card brings" : "These cards bring") + " a lorebook" + (books.size() == 1 ? "" : ": " + android.text.TextUtils.join(", ", books)) + ". To use it, open the character once in SillyTavern's web page and accept the import it offers.";
+                        if (!books.isEmpty()) text += "\n\n" + (books.size() == 1 ? books.get(0) + "'s card brings" : "These cards bring") + " a lorebook" + (books.size() == 1 ? "" : ": " + android.text.TextUtils.join(", ", books)) + ". Do you want to set " + (books.size() == 1 ? "it" : "them") + " up? You can also do it later on the edit screen.";
                         if (isDestroyed()) { Toast.makeText(App.context(), text, Toast.LENGTH_LONG).show(); return; }
                         if (count > 0) load(false);
                         AlertDialog.Builder b = new AlertDialog.Builder(MainActivity.this).setMessage(text).setPositiveButton(count == 1 && !called.isEmpty() ? "Open" : "OK", new DialogInterface.OnClickListener() {
@@ -310,6 +310,14 @@ public class MainActivity extends Activity {
                             }
                         });
                         if (count == 1 && !called.isEmpty()) b.setNegativeButton("Close", null);
+                        if (!owners.isEmpty()) b.setNeutralButton(owners.size() == 1 ? "Set up lorebook" : "Set up lorebooks", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                Lorebooks.start(MainActivity.this, new Lorebooks.Work() {
+                                    @Override void run(StClient c) throws IOException { for (String o : owners) app.taproom.core.Books.unpack(c, Chat.character(c, o)); }
+                                    @Override void done() { Toast.makeText(MainActivity.this, owners.size() == 1 ? "The lorebook is ready." : "The lorebooks are ready.", Toast.LENGTH_SHORT).show(); }
+                                });
+                            }
+                        });
                         b.show();
                     }
                 });

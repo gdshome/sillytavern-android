@@ -26,6 +26,8 @@ Version 1.8 adds a settings screen, importing character cards, taking back a del
 
 Version 1.9 edits characters: tags, picture, backstory, first message, personality, scenario and example messages. Tags are part of SillyTavern's settings file. The app reads a fresh copy, replaces only the values `tags` and `tag_map`, and saves it. A SillyTavern page that is open at the same time still has the old tags and can write them back, so reload it.
 
+Version 2.0 adds the author's note, hiding messages from the model, memory and lorebooks. Memory follows SillyTavern's Summarize extension: summaries are kept in the chat where the extension keeps them, use its prompt and template, and go along with every request. With text completion, summaries always use the extension's default way of building the prompt. Lorebooks can be created, edited, linked to a character or used in every chat, and a card's own lorebook can be set up.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

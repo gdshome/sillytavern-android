@@ -92,7 +92,7 @@ public class Tags {
 
     // ---- Changes. Each one works on what the server has at that moment, so changes made elsewhere stay. ----
 
-    private static final Object ONE = new Object();
+    static final Object ONE = new Object();
 
     /** Gives a character some tags by name, creating the ones that don't exist, and takes others away. */
     public static void change(StClient client, String avatar, Collection<String> add, Collection<String> remove) throws IOException {
@@ -136,10 +136,12 @@ public class Tags {
         }
     }
 
-    private void save(StClient client) throws IOException {
-        String reply = client.callText("/api/settings/save", text());
+    private void save(StClient client) throws IOException { post(client, text()); }
+
+    static void post(StClient client, String settings) throws IOException {
+        String reply = client.callText("/api/settings/save", settings);
         try { if (J.str(new JSONObject(reply), "result").equals("ok")) return; } catch (JSONException ignored) { }
-        throw new StException("SillyTavern didn't save the tags.");
+        throw new StException("SillyTavern didn't save the change.");
     }
 
     String text() throws IOException { return replace(replace(raw, "tags", tags.toString()), "tag_map", map.toString()); }

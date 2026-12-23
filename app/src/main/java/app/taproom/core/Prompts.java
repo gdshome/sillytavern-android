@@ -46,7 +46,10 @@ public class Prompts {
     /** An instruction for a background request, such as describing a picture. */
     private String quiet = "";
 
-    public Prompts(Setup setup, JSONObject character, JSONObject metadata, List<JSONObject> chat, String type, List<JSONObject> entries) {
+    public Prompts(Setup setup, JSONObject character, JSONObject metadata, List<JSONObject> chat, String type, List<JSONObject> entries) { this(setup, character, metadata, chat, type, entries, false); }
+
+    /** bare leaves out the author's note and everything that comes with it. */
+    Prompts(Setup setup, JSONObject character, JSONObject metadata, List<JSONObject> chat, String type, List<JSONObject> entries, boolean bare) {
         this.setup = setup;
         this.power = setup.power;
         this.character = character;
@@ -114,7 +117,11 @@ public class Prompts {
         boolean names = J.bool(setup.world, "world_info_include_names", true);
         for (int i = core.size() - 1; i >= 0; i--) recent.add((names ? J.str(core.get(i), "name") + ": " : "") + J.str(core.get(i), "mes"));
 
-        String note = authorsNote(metadata, chat);
+        JSONObject summing = Memory.settings(setup);
+        String summary = Memory.on(setup) ? Memory.latest(chat) : "";
+        macros.values.put("summary", summary);
+        summary = Memory.shown(summing, summary);
+        String note = bare ? null : authorsNote(metadata, chat);
         int notePosition = J.integer(metadata, "note_position", J.integer(setup.note, "defaultPosition", 1));
         int noteDepth = J.integer(metadata, "note_depth", J.integer(setup.note, "defaultDepth", 4));
         int noteRole = J.integer(metadata, "note_role", J.integer(setup.note, "defaultRole", 0));
@@ -125,10 +132,12 @@ public class Prompts {
             if (note != null && !note.trim().isEmpty()) scanned.add(macros.fill(note));
             if (!charNote.isEmpty()) scanned.add(charNote);
         }
+        if (J.bool(summing, "scan", false) && !summary.isEmpty()) scanned.add(macros.fill(summary));
         if (personaPosition == 4 && !personaText.isEmpty()) scanned.add(personaText);
         lore = Lore.scan(entries, recent, setup, macros, character, persona, type.equals(NORMAL) ? "normal" : type, chat.size(), budget(), scanned, regex);
         for (Map.Entry<String, String> o : lore.outlets.entrySet()) macros.values.put("outlet::" + o.getKey().toLowerCase(Locale.ROOT), o.getValue());
 
+        add(J.integer(summing, "position", 0), J.integer(summing, "depth", 2), J.integer(summing, "role", 0), summary);
         if (note != null) {
             if (!lore.noteTop.isEmpty() || !lore.noteBottom.isEmpty()) {
                 note = strip(J.join(lore.noteTop, "\n") + "\n" + note + "\n" + J.join(lore.noteBottom, "\n"));
@@ -526,7 +535,7 @@ public class Prompts {
         v.put("mesExamples", J.join(blocks, ""));
         v.put("mesExamplesRaw", J.join(instruct ? exampleBlocks("<START>\n") : blocks, ""));
         int storyAt = J.integer(context, "story_string_position", 0);
-        String story = macros.fill(new Template(v).render(J.str(context, "story_string"))).replaceAll("^\\n+", "");
+        String story = macros.fill(new Template(v).render(repaired(context))).replaceAll("^\\n+", "");
         if (!story.isEmpty() && !story.endsWith("\n") && storyAt != 1 && (!instruct || wrap && J.str(in, "story_string_suffix").isEmpty())) story += "\n";
         if (instruct && !story.isEmpty() && storyAt != 1) {
             String before = Macros.swap(macros.fill(J.str(in, "story_string_prefix")), "{{name}}", "System");
@@ -604,6 +613,22 @@ public class Prompts {
         if (!type.equals(CONTINUE) && (!instruct || wrap && quiet.isEmpty()) && last.endsWith("\n")) last = last.substring(0, last.length() - 1);
         kept.set(end, lastLine(last, going));
         return collapse((story + shown + chatStart + J.join(kept, "") + cycle).replace("\r", ""));
+    }
+
+    /** Old templates have no place for the summary and the note. SillyTavern's page adds it when it loads them. */
+    private static String repaired(JSONObject context) {
+        String s = J.str(context, "story_string");
+        if (context.has("story_string_position")) return s;
+        if (!s.contains("{{anchorBefore}}")) {
+            int at = Math.max(0, s.indexOf("{{"));
+            s = s.substring(0, at) + "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}" + s.substring(at);
+        }
+        if (!s.contains("{{anchorAfter}}")) {
+            int at = s.lastIndexOf("}}") < 0 ? s.length() : s.lastIndexOf("}}") + 2, trim = s.lastIndexOf("{{trim}}");
+            if (trim >= 0) at = Math.min(at, trim);
+            s = s.substring(0, at) + "{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}" + s.substring(at);
+        }
+        return s;
     }
 
     private String separator(JSONObject context) {

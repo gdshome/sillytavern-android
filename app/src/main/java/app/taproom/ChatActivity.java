@@ -502,7 +502,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     @Override public void changed() {
         boolean copy = !session.loaded && !session.rows.isEmpty();
         progress.setVisibility(!session.loaded && session.busy && !copy ? View.VISIBLE : View.GONE);
-        model.setText(copy ? session.busy ? "Updating…" : "Saved copy" : session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.model);
+        model.setText(copy ? session.busy ? "Updating…" : "Saved copy" : session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.writing.equals(Session.MEMORY) ? "Updating the memory…" : session.model);
         if (!behind.equals(session.background) || !faceVersion.equals(Images.version(session.avatar))) backdrop();
         boolean writing = session.busy && !session.writing.isEmpty();
         send.setImageResource(writing ? R.drawable.ic_stop : R.drawable.ic_send);
@@ -555,6 +555,8 @@ public class ChatActivity extends Activity implements Session.Screen {
         m.getMenu().add(Menu.NONE, 1, 1, "New chat");
         m.getMenu().add(Menu.NONE, 2, 2, "All chats");
         m.getMenu().add(Menu.NONE, 6, 3, "Search this chat");
+        m.getMenu().add(Menu.NONE, 10, 3, "Author's Note");
+        m.getMenu().add(Menu.NONE, 11, 3, "Memory");
         m.getMenu().add(Menu.NONE, 7, 3, "Model, preset and persona");
         if (!session.parent.isEmpty()) m.getMenu().add(Menu.NONE, 8, 3, "Back to the original chat");
         if (!Appearance.quick()) {
@@ -575,6 +577,8 @@ public class ChatActivity extends Activity implements Session.Screen {
                 switch (i.getItemId()) {
                     case 1: attach(session.avatar, session.name, "", true); break;
                     case 2: chats(); break;
+                    case 10: if (session.loaded) Steering.note(ChatActivity.this, session); break;
+                    case 11: if (session.loaded) Steering.memory(ChatActivity.this, session); break;
                     case 8: attach(session.avatar, session.name, session.parent, false); break;
                     case 9: if (session.loaded) pictures(); break;
                     case 3: if (session.loaded) writeForMe(); break;
@@ -663,6 +667,7 @@ public class ChatActivity extends Activity implements Session.Screen {
             names.add("Edit");
             if (last && !drawn && !r.hidden && (r.mine || index > 0)) names.add(r.mine ? "Get a reply" : "Write another version");
             if (last && !drawn && !r.mine && !r.hidden) names.add("Continue this reply");
+            names.add(r.hidden ? "Show to the AI again" : "Hide from the AI");
             names.add("Branch from here");
             names.add("Delete");
             if (!last) names.add("Delete from here down");
@@ -675,6 +680,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                 else if (a.equals("Edit")) edit(index, r.text);
                 else if (a.startsWith("Get") || a.startsWith("Write")) { follow = true; session.retry(); }
                 else if (a.startsWith("Continue")) { follow = true; session.generate(Prompts.CONTINUE); }
+                else if (a.startsWith("Hide") || a.startsWith("Show")) session.hide(index, a.startsWith("Hide"));
                 else if (a.startsWith("Branch")) session.branch(index, new Session.Branched() {
                     @Override public void to(String file) {
                         if (isDestroyed()) return;

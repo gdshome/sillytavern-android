@@ -322,15 +322,95 @@ public class Chat {
     public void clearBackground() throws IOException { check(); metadata().remove("custom_background"); save(); }
 
     /** Asks the model something in the background. The question and the answer don't become part of the chat. */
-    private String quiet(String question, Setup setup, StClient.Cancel cancel) throws IOException {
-        List<JSONObject> entries = Lore.entries(client, setup, character, metadata(), setup.persona(metadata()));
-        Prompts p = new Prompts(setup, character, metadata(), messages, Prompts.QUIET, entries);
+    private String quiet(String question, Setup setup, StClient.Cancel cancel) throws IOException { return quiet(question, setup, cancel, false); }
+
+    private String quiet(String question, Setup setup, StClient.Cancel cancel, boolean bare) throws IOException {
+        List<JSONObject> entries = bare ? new ArrayList<JSONObject>() : Lore.entries(client, setup, character, metadata(), setup.persona(metadata()));
+        Prompts p = new Prompts(setup, character, metadata(), messages, Prompts.QUIET, entries, bare);
         p.macros().values.put("charprefix", "{{charPrefix}}");
         p.ask(question);
         Replies replies = new Replies(false, null);
         if (setup.isChat()) client.generate("/api/backends/chat-completions/generate", Requests.chat(setup, p, p.chatMessages(), Prompts.QUIET, J.str(character, "name"), file), cancel, replies);
         else client.generate("/api/backends/text-completions/generate", Requests.text(setup, p, p.textPrompt()), cancel, replies);
         return p.clean(splitReasoning(replies.text.toString(), "", setup)[0]);
+    }
+
+    // ---- Steering ----
+
+    /** Hides a message from the model or shows it again. It stays in the chat. */
+    public void hide(int index, boolean hidden) throws IOException {
+        check();
+        if (index < 0 || index >= messages.size()) return;
+        JSONObject m = messages.get(index);
+        boolean was = J.bool(m, "is_system", false);
+        J.put(m, "is_system", hidden);
+        try { save(); } catch (IOException e) { J.put(m, "is_system", was); throw e; }
+    }
+
+    /** Saves the author's note of this chat. The keys are SillyTavern's: note_prompt, note_position, note_depth, note_interval, note_role. */
+    public void note(JSONObject values) throws IOException {
+        check();
+        JSONObject meta = metadata(), before = J.copy(meta);
+        for (String k : J.names(values)) J.put(meta, k, values.opt(k));
+        try { save(); } catch (IOException e) { for (String k : J.names(values)) { if (before.has(k)) J.put(meta, k, before.opt(k)); else meta.remove(k); } throw e; }
+    }
+
+    public boolean summaryDue(Setup setup) { return Memory.on(setup) && Memory.due(Memory.settings(setup), messages); }
+
+    /** Lets the model write a new summary and keeps it in the chat. */
+    public void summarize(Setup setup, StClient.Cancel cancel) throws IOException {
+        String no = setup.unsupported();
+        if (no != null) throw new StException(no);
+        check();
+        if (messages.isEmpty()) return;
+        JSONObject s = Memory.settings(setup);
+        Prompts plain = new Prompts(setup, character, metadata(), messages, Prompts.QUIET, new ArrayList<JSONObject>(), true);
+        String question = Memory.prompt(s, plain.macros()), text;
+        int size = messages.size(), at = Math.max(0, size - 2);
+        Object longest = setup.replyLimit(J.integer(s, "overrideResponseLength", 0));
+        try {
+            if (J.integer(s, "prompt_builder", 0) != 0 && setup.isChat()) {
+                int from = Memory.place(messages) + 1, last = -1, most = J.integer(s, "maxMessagesPerRequest", 0), count = 0;
+                String old = Memory.latest(messages);
+                StringBuilder said = new StringBuilder(old);
+                for (int i = from; i < size - 1; i++) {
+                    JSONObject m = messages.get(i);
+                    if (J.bool(m, "is_system", false) || J.str(m, "mes").isEmpty()) continue;
+                    String next = (said.length() > 0 ? "\n\n" : "") + J.str(m, "name") + ":\n" + J.str(m, "mes");
+                    if (Tokens.count(question + "\n\n" + said + next) + 64 > setup.maxContext() - setup.maxReply()) break;
+                    said.append(next);
+                    last = i;
+                    if (most > 0 && ++count >= most) break;
+                }
+                if (last < 0) throw new StException("There is nothing new to summarise yet.");
+                at = last;
+                JSONArray prompt = new JSONArray().put(J.of("role", "system", "content", question)).put(J.of("role", "user", "content", said.toString().trim()));
+                Replies replies = new Replies(false, null);
+                client.generate("/api/backends/chat-completions/generate", Requests.chat(setup, plain, prompt, Prompts.QUIET, J.str(character, "name"), file), cancel, replies);
+                text = plain.clean(splitReasoning(replies.text.toString(), "", setup)[0]);
+            } else text = quiet(question, setup, cancel, J.bool(s, "SkipWIAN", false));
+        } finally { setup.restoreLimit(longest); }
+        if (cancel.isCancelled()) return;
+        if (text.trim().isEmpty()) throw new StException("The model sent an empty summary.");
+        if (refresh() || messages.size() != size) throw new StException(StException.CONFLICT, "The chat was changed on another device in the meantime, so the summary wasn't kept.");
+        remember(at, text);
+    }
+
+    /** Replaces the summary by the person's own words. An empty text removes it, and the one before it counts again. */
+    public void setSummary(String text) throws IOException {
+        check();
+        if (messages.isEmpty()) return;
+        int old = Memory.place(messages);
+        if (!text.trim().isEmpty()) remember(Math.max(0, messages.size() - 2), text.trim());
+        else if (old >= 0) remember(old, "");
+    }
+
+    private void remember(int at, String text) throws IOException {
+        JSONObject m = messages.get(at), extra = m.optJSONObject("extra");
+        if (extra == null) { extra = new JSONObject(); J.put(m, "extra", extra); }
+        Object before = extra.opt("memory");
+        if (text.isEmpty()) extra.remove("memory"); else J.put(extra, "memory", text);
+        try { save(); } catch (IOException e) { if (before == null) extra.remove("memory"); else J.put(extra, "memory", before); throw e; }
     }
 
     /** Separates a <think> block that arrived inside the text, when SillyTavern is set to do that. */

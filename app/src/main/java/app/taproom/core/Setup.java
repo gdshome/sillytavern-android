@@ -143,6 +143,15 @@ public class Setup {
 
     public int maxReply() { return isChat() ? J.integer(oai, "openai_max_tokens", 300) : J.integer(root, "amount_gen", 300); }
 
+    /** Sets another reply length for one request. Returns what restoreLimit() needs. */
+    Object replyLimit(int tokens) {
+        Object before = isChat() ? oai.opt("openai_max_tokens") : root.opt("amount_gen");
+        if (tokens > 0) J.put(isChat() ? oai : root, isChat() ? "openai_max_tokens" : "amount_gen", tokens);
+        return before;
+    }
+
+    void restoreLimit(Object before) { J.put(isChat() ? oai : root, isChat() ? "openai_max_tokens" : "amount_gen", before); }
+
     /** The persona for a chat: the one locked to the chat if it still exists, otherwise the selected one. */
     public JSONObject persona(JSONObject metadata) {
         String locked = J.str(metadata, "persona");

@@ -57,8 +57,9 @@ public class SettingsActivity extends Activity {
         heading("AI");
         row("Model, preset and persona", "Used in Taproom only", 0, new Runnable() { @Override public void run() { Switcher.open(a, "", null); } });
         heading("Characters");
-        row("Edit characters", "Tags, picture, backstory, first message and more", 0, new Runnable() { @Override public void run() { Characters.list(a); } });
+        row("Edit characters", "Tags, picture, backstory, lorebook and more", 0, new Runnable() { @Override public void run() { Characters.list(a); } });
         row("Tags", "Create, rename or delete tags, and choose who has them", 0, new Runnable() { @Override public void run() { Characters.tags(a); } });
+        row("Lorebooks", "Places, people and facts that the AI gets when they come up", 0, new Runnable() { @Override public void run() { Lorebooks.list(a); } });
         heading("Chats");
         row("Text size", Appearance.sizeName(), 0, new Runnable() { @Override public void run() { Appearance.sizes(a, build); } });
         row("Their messages", "", Appearance.theirs(), new Runnable() { @Override public void run() { Appearance.colours(a, "theirs", "Their messages", build); } });
