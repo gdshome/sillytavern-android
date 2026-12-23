@@ -85,6 +85,8 @@ final class Lock implements Application.ActivityLifecycleCallbacks {
     private static final int[] SECONDS = {0, 60, 300, 900};
     private static final String[] TIMES = {"As soon as you leave", "After 1 minute", "After 5 minutes", "After 15 minutes"};
 
+    static String summary() { return mode().equals(PHONE) ? "Phone's screen lock" : mode().equals(PIN) ? "Taproom PIN" : "Off"; }
+
     static void settings(final Activity a) {
         final String now = mode();
         List<Picker.Option> all = new ArrayList<Picker.Option>();

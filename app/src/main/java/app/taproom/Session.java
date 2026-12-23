@@ -2,6 +2,7 @@ package app.taproom;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,6 +39,7 @@ final class Session {
         void typing();
         void problem(String message, String unsent);
         void suggestion(String text);
+        void deleted(int messages);
     }
 
     private interface Job { void run() throws IOException; }
@@ -68,8 +70,10 @@ final class Session {
 
     /** Opens the chat, or the character's latest one, or starts the first one. */
     void open(final boolean startNew) {
+        final File dir = Images.folder();
         work("", null, new Job() {
             @Override public void run() throws IOException {
+                if (!startNew) shelved(dir);
                 fresh = true;
                 setup = Setup.load(client, Switcher.choices());
                 JSONObject character = Chat.character(client, avatar);
@@ -81,9 +85,33 @@ final class Session {
                     List<JSONObject> all = Chat.list(client, avatar);
                     if (!all.isEmpty()) want = J.str(all.get(0), "file_name");
                 }
+                latest = startNew || file.isEmpty();
                 chat = want.isEmpty() ? Chat.create(client, character, setup) : Chat.open(client, character, want);
             }
         });
+    }
+
+    /** Whether this is the chat that opens when the person only picks the character. */
+    private volatile boolean latest;
+
+    /** Shows the copy on this phone while the real chat is on its way. */
+    private void shelved(File dir) {
+        final Shelf.Copy c = Shelf.take(dir, avatar, file);
+        if (c == null) return;
+        App.MAIN.post(new Runnable() {
+            @Override public void run() {
+                if (loaded || !rows.isEmpty()) return;
+                rows = c.rows;
+                background = c.background;
+                model = c.model;
+                if (screen != null) screen.changed();
+            }
+        });
+    }
+
+    /** Keeps a copy on this phone. Runs on the chat's thread. */
+    private void shelve(List<Row> now, String title) {
+        try { if (client == App.client()) Shelf.put(Images.folder(), avatar, chat.file, latest, new Shelf.Copy(now, title, chat.background())); } catch (RuntimeException ignored) { } catch (OutOfMemoryError ignored) { }
     }
 
     /** Picks up changes made elsewhere when the person comes back to this chat. */
@@ -97,7 +125,7 @@ final class Session {
                     boolean changed = chat.refresh();
                     String before = label();
                     setup = s;
-                    if (changed || !before.equals(label())) publish();
+                    if (changed || !before.equals(label())) { publish(); shelve(copy(), label()); }
                 } catch (IOException ignored) {
                     fresh = false;
                     // The next action reports the problem if it is still there.
@@ -163,7 +191,24 @@ final class Session {
 
     void edit(final int index, final String text) { work("", null, new Job() { @Override public void run() throws IOException { chat.edit(index, text, setup); } }); }
 
-    void delete(final int index, final boolean andAfter) { work("", null, new Job() { @Override public void run() throws IOException { chat.delete(index, andAfter); } }); }
+    /** The last deletion, while nothing else has happened in the chat. */
+    private Chat.Deleted undo;
+
+    boolean canUndo() { return undo != null; }
+
+    void delete(final int index, final boolean andAfter) {
+        work("", null, new Job() {
+            @Override public void run() throws IOException {
+                final Chat.Deleted d = chat.delete(index, andAfter);
+                if (d != null) App.MAIN.post(new Runnable() { @Override public void run() { undo = d; if (screen != null) screen.deleted(d.messages.size()); } });
+            }
+        });
+    }
+
+    void undo() {
+        final Chat.Deleted d = undo;
+        if (d != null) work("", null, new Job() { @Override public void run() throws IOException { chat.restore(d); } });
+    }
 
     /** Runs a /sd command. */
     void paint(final String command) {
@@ -221,6 +266,7 @@ final class Session {
     private void work(String type, final String unsent, final Job job) {
         if (busy) return;
         busy = true;
+        undo = null;
         writing = type;
         liveText = "";
         liveThoughts = "";
@@ -245,10 +291,13 @@ final class Session {
                         busy = false;
                         writing = "";
                         loaded = ready;
-                        parent = from;
-                        background = behind;
-                        locked = tied;
-                        take(now, title);
+                        // Without a connection the copy from this phone stays on the screen.
+                        if (ready) {
+                            parent = from;
+                            background = behind;
+                            locked = tied;
+                            take(now, title);
+                        }
                         if (asked) Keeper.end(App.context(), Session.this);
                         if (screen == null) {
                             missed = shown;
@@ -260,6 +309,7 @@ final class Session {
                         if (shown != null) screen.problem(shown, back);
                     }
                 });
+                if (ready && problem == null) { if (asked) latest = true; shelve(now, title); }
             }
         });
     }

@@ -1,12 +1,17 @@
 package app.taproom;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
@@ -31,9 +36,13 @@ import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -49,6 +58,7 @@ import app.taproom.core.Chat;
 import app.taproom.core.J;
 import app.taproom.core.Setup;
 import app.taproom.core.StClient;
+import app.taproom.core.StException;
 
 /** The character list and the recent chats. */
 public class MainActivity extends Activity {
@@ -183,7 +193,128 @@ public class MainActivity extends Activity {
         String crash = App.notes().getString("crash", "");
         if (!crash.isEmpty()) Crash.offer(this, crash);
         section(false);
+        saved();
         load(true);
+    }
+
+    // ---- The copy on this phone ----
+
+    private static File shelf(File dir) { return new File(dir, "home.json"); }
+
+    private static JSONArray write(List<Item> items) {
+        JSONArray out = new JSONArray();
+        for (Item i : items) out.put(J.of("avatar", i.avatar, "name", i.name, "line", i.line, "file", i.file, "time", i.time, "added", i.added, "chatted", i.chatted, "favourite", i.favourite, "tags", new JSONArray(i.tags)));
+        return out;
+    }
+
+    private static List<Item> read(JSONArray from) {
+        List<Item> out = new ArrayList<Item>();
+        for (JSONObject o : J.objects(from)) {
+            Item i = new Item();
+            i.avatar = J.str(o, "avatar");
+            i.name = J.str(o, "name");
+            i.line = J.str(o, "line");
+            i.file = J.str(o, "file");
+            i.time = o.optLong("time");
+            i.added = o.optLong("added");
+            i.chatted = o.optLong("chatted");
+            i.favourite = J.bool(o, "favourite", false);
+            i.tags.addAll(J.strings(J.arr(o, "tags")));
+            out.add(i);
+        }
+        return out;
+    }
+
+    /** Shows the lists from last time until the server has answered. */
+    private void saved() {
+        String text = Shelf.read(shelf(Images.folder()));
+        if (text == null) return;
+        try {
+            JSONObject o = new JSONObject(text);
+            List<String[]> used = new ArrayList<String[]>();
+            JSONArray t = J.arr(o, "tags");
+            for (int i = 0; i < t.length(); i++) used.add(new String[]{t.getJSONArray(i).getString(0), t.getJSONArray(i).getString(1)});
+            take(read(J.arr(o, "characters")), read(J.arr(o, "chats")), used, Long.MIN_VALUE);
+        } catch (JSONException ignored) { }
+    }
+
+    private void take(List<Item> all, List<Item> chats, List<String[]> used, long asked) {
+        characters.clear(); characters.addAll(all);
+        for (Item i : characters) i.favourite = Favourites.now(i.avatar, i.favourite, asked);
+        sort();
+        recent.clear(); recent.addAll(chats);
+        tags.clear(); tags.addAll(used);
+        tabs();
+        filter();
+    }
+
+    // ---- Adding characters ----
+
+    private static final int IMPORT = 9;
+    private boolean importing;
+
+    private void choose() {
+        if (importing) { Toast.makeText(this, "Wait until the last import is finished.", Toast.LENGTH_SHORT).show(); return; }
+        // Phones don't know the types of card files, so all files are offered.
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(i, IMPORT); } catch (ActivityNotFoundException e) { Toast.makeText(this, "This phone has no app for choosing files.", Toast.LENGTH_LONG).show(); }
+    }
+
+    private void add(Intent data) {
+        final List<Uri> all = new ArrayList<Uri>();
+        ClipData many = data.getClipData();
+        if (many != null) for (int i = 0; i < many.getItemCount(); i++) { if (many.getItemAt(i).getUri() != null) all.add(many.getItemAt(i).getUri()); }
+        else if (data.getData() != null) all.add(data.getData());
+        if (all.isEmpty()) return;
+        importing = true;
+        Toast.makeText(this, all.size() == 1 ? "Importing…" : "Importing " + all.size() + " files…", Toast.LENGTH_SHORT).show();
+        final StClient client = App.client();
+        App.IO.execute(new Runnable() {
+            @Override public void run() {
+                final StringBuilder failed = new StringBuilder();
+                final List<String> books = new ArrayList<String>();
+                String avatar = "", name = "";
+                int done = 0;
+                try {
+                    Setup s = Setup.load(client, Switcher.choices());
+                    for (Uri u : all) {
+                        String title = CardFile.name(u);
+                        File f = null;
+                        try {
+                            f = Photos.copy(u);
+                            String format = f == null ? "" : CardFile.format(f, title);
+                            if (format.isEmpty()) throw new StException("This isn't a character card. Cards are PNG, JSON, YAML, CHARX or BYAF files.");
+                            avatar = Chat.importCard(client, s, f, format);
+                            done++;
+                            JSONObject c = Chat.character(client, avatar);
+                            name = J.str(c, "name");
+                            if (Chat.bookWaits(c)) books.add(name);
+                        } catch (IOException e) {
+                            failed.append(failed.length() > 0 ? "\n\n" : "").append(title.isEmpty() ? "" : title + ": ").append(Ui.message(e));
+                        } finally { if (f != null) f.delete(); }
+                    }
+                } catch (IOException e) { failed.append(Ui.message(e)); } catch (RuntimeException e) { failed.append("A file couldn't be read."); }
+                final int count = done;
+                final String only = avatar, called = name;
+                App.MAIN.post(new Runnable() {
+                    @Override public void run() {
+                        importing = false;
+                        String text = count == 0 ? "" : count == 1 ? (called.isEmpty() ? "The character" : called) + " was added." : count + " characters were added.";
+                        if (failed.length() > 0) text += (text.isEmpty() ? "" : "\n\n") + failed;
+                        if (!books.isEmpty()) text += "\n\n" + (books.size() == 1 ? books.get(0) + "'s card brings" : "These cards bring") + " a lorebook" + (books.size() == 1 ? "" : ": " + android.text.TextUtils.join(", ", books)) + ". To use it, open the character once in SillyTavern's web page and accept the import it offers.";
+                        if (isDestroyed()) { Toast.makeText(App.context(), text, Toast.LENGTH_LONG).show(); return; }
+                        if (count > 0) load(false);
+                        AlertDialog.Builder b = new AlertDialog.Builder(MainActivity.this).setMessage(text).setPositiveButton(count == 1 && !called.isEmpty() ? "Open" : "OK", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                if (count == 1 && !called.isEmpty()) startActivity(new Intent(MainActivity.this, CharacterActivity.class).putExtra("avatar", only).putExtra("name", called));
+                            }
+                        });
+                        if (count == 1 && !called.isEmpty()) b.setNegativeButton("Close", null);
+                        b.show();
+                    }
+                });
+            }
+        });
     }
 
     private void chat(Item it) { startActivity(new Intent(this, ChatActivity.class).putExtra("avatar", it.avatar).putExtra("name", it.name).putExtra("file", it.file)); }
@@ -353,34 +484,32 @@ public class MainActivity extends Activity {
         tabStrip.setVisibility(showRecent || all.size() < 2 ? View.GONE : View.VISIBLE);
     }
 
-    /** Chats read the appearance when they open, so there is nothing to redraw here. */
-    private static final Runnable NOTHING = new Runnable() { @Override public void run() { } };
-
-    @Override protected void onActivityResult(int code, int result, Intent data) { if (code == Appearance.PHOTO && result == RESULT_OK) Appearance.chosen(this, data, NOTHING); else super.onActivityResult(code, result, data); }
+    @Override protected void onActivityResult(int code, int result, Intent data) { if (code == IMPORT && result == RESULT_OK && data != null) add(data); else super.onActivityResult(code, result, data); }
 
     private void menu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(Menu.NONE, 1, 1, "Refresh");
-        m.getMenu().add(Menu.NONE, 3, 2, "Model, preset and persona");
-        m.getMenu().add(Menu.NONE, 5, 3, "Appearance");
-        m.getMenu().add(Menu.NONE, 4, 3, "App lock");
-        m.getMenu().add(Menu.NONE, 2, 4, "Connection settings");
-        m.getMenu().add(Menu.NONE, 6, 5, "Test connection");
+        m.getMenu().add(Menu.NONE, 2, 2, "Import characters");
+        m.getMenu().add(Menu.NONE, 3, 3, "Settings");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
-                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 3) Switcher.open(MainActivity.this, "", null); else if (i.getItemId() == 5) Appearance.open(MainActivity.this, NOTHING, null); else if (i.getItemId() == 6) Tester.run(MainActivity.this); else if (i.getItemId() == 4) Lock.settings(MainActivity.this); else startActivity(new Intent(MainActivity.this, ConnectActivity.class));
+                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 2) choose(); else startActivity(new Intent(MainActivity.this, SettingsActivity.class));
                 return true;
             }
         });
         m.show();
     }
 
+    /** A load that was asked for while another one was running. */
+    private boolean again;
+
     private void load(final boolean visible) {
-        if (loading) return;
+        if (loading) { again = true; return; }
         loading = true;
         if (visible) { noticeBox.setVisibility(View.GONE); progress.setVisibility(characters.isEmpty() ? View.VISIBLE : View.GONE); }
         final StClient client = App.client();
         final long asked = System.nanoTime();
+        final File dir = Images.folder();
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 final List<Item> all = new ArrayList<Item>(), chats = new ArrayList<Item>();
@@ -422,6 +551,11 @@ public class MainActivity extends Activity {
                     }
                     // The server goes by when the file changed, which isn't always when somebody last wrote.
                     Collections.sort(chats, new Comparator<Item>() { @Override public int compare(Item a, Item b) { return a.time < b.time ? 1 : a.time == b.time ? 0 : -1; } });
+                    if (client == App.client() && dir.equals(Images.folder())) {
+                        JSONArray t = new JSONArray();
+                        for (String[] x : used) t.put(new JSONArray(java.util.Arrays.asList(x)));
+                        Shelf.write(shelf(dir), J.of("characters", write(all), "chats", write(chats), "tags", t).toString());
+                    }
                 } catch (IOException e) {
                     problem = Ui.message(e);
                 } catch (RuntimeException e) {
@@ -434,20 +568,15 @@ public class MainActivity extends Activity {
                         if (isDestroyed()) return;
                         progress.setVisibility(View.GONE);
                         // Settings may have been changed to another server while this was loading.
-                        if (client != App.client()) { load(true); return; }
+                        if (client != App.client()) { again = false; load(true); return; }
                         if (failed == null) {
                             Images.retry();
-                            characters.clear(); characters.addAll(all);
-                            for (Item i : characters) i.favourite = Favourites.now(i.avatar, i.favourite, asked);
-                            sort();
-                            recent.clear(); recent.addAll(chats);
-                            tags.clear(); tags.addAll(used);
-                            tabs();
-                            filter();
+                            take(all, chats, used, asked);
                         } else if (visible || characters.isEmpty()) {
-                            if (!characters.isEmpty()) android.widget.Toast.makeText(MainActivity.this, failed, android.widget.Toast.LENGTH_LONG).show();
+                            if (!characters.isEmpty()) Toast.makeText(MainActivity.this, "These are the lists saved on this phone. " + failed, Toast.LENGTH_LONG).show();
                             else say(failed, true);
                         }
+                        if (again) { again = false; load(false); }
                     }
                 });
             }
@@ -490,7 +619,7 @@ public class MainActivity extends Activity {
         noticeBox.setVisibility(View.GONE);
         if (!shown.isEmpty() || loading) return;
         if (!q.isEmpty()) say("Nothing matches “" + search.getText().toString().trim() + "”.", false);
-        else say(showRecent ? "No chats yet. Pick a character to start one." : "No characters on this server yet. Import one in SillyTavern, then refresh.", !showRecent);
+        else say(showRecent ? "No chats yet. Pick a character to start one." : "No characters on this server yet. Import one from the menu above.", !showRecent);
     }
 
     private static final class Holder { ImageView image; TextView name, line, time, chat; ImageButton star; }

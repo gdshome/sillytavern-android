@@ -63,6 +63,7 @@ final class ChatFiles {
                 String now = null, failed = null;
                 try { if (wanted == null) Chat.remove(client, avatar, name); else now = Chat.rename(client, avatar, name, wanted); } catch (IOException e) { failed = Ui.message(e); }
                 final String result = now, problem = failed;
+                if (failed == null) Shelf.drop(avatar, name);
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
                         if (problem != null) { if (!a.isDestroyed()) new AlertDialog.Builder(a).setMessage(problem).setPositiveButton("OK", null).show(); return; }

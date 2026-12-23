@@ -433,12 +433,42 @@ public class Chat {
         save();
     }
 
-    /** Deletes one message, or it and everything after it. */
-    public void delete(int index, boolean andAfter) throws IOException {
+    /** What a deletion took away, to put it back. */
+    public static final class Deleted {
+        final int index, left;
+        public final List<JSONObject> messages;
+        Deleted(int index, List<JSONObject> messages, int left) { this.index = index; this.messages = messages; this.left = left; }
+    }
+
+    /** Deletes one message, or it and everything after it. Returns null when there was nothing to delete. */
+    public Deleted delete(int index, boolean andAfter) throws IOException {
         check();
-        if (index < 0 || index >= messages.size()) return;
-        if (andAfter) while (messages.size() > index) messages.remove(messages.size() - 1); else messages.remove(index);
-        save();
+        if (index < 0 || index >= messages.size()) return null;
+        List<JSONObject> gone = new ArrayList<JSONObject>(messages.subList(index, andAfter ? messages.size() : index + 1));
+        messages.removeAll(gone);
+        try { save(); } catch (IOException e) { messages.addAll(index, gone); throw e; }
+        return new Deleted(index, gone, messages.size());
+    }
+
+    public void restore(Deleted d) throws IOException {
+        if (refresh() || messages.size() != d.left) throw new StException(StException.CONFLICT, "The chat has changed since then, so the message can't be put back.");
+        messages.addAll(d.index, d.messages);
+        try { save(); } catch (IOException e) { messages.removeAll(d.messages); throw e; }
+    }
+
+    /** Adds a character card file. Returns the new character's avatar name. */
+    public static String importCard(StClient client, Setup setup, java.io.File card, String format) throws IOException {
+        String reply = client.upload("/api/characters/import", new String[]{"file_type", format, "user_name", J.str(setup.persona(new JSONObject()), "name", "User")}, "avatar", "card." + format, card);
+        String name = "";
+        try { name = J.str(new JSONObject(reply), "file_name"); } catch (org.json.JSONException ignored) { }
+        if (name.isEmpty()) throw new StException("There is no character in this file, or it is damaged.");
+        return name.endsWith(".png") ? name : name + ".png";
+    }
+
+    /** Whether a card brings world info that SillyTavern hasn't set up yet. It offers that in its web page. */
+    public static boolean bookWaits(JSONObject character) {
+        JSONObject data = J.obj(character, "data");
+        return data.optJSONObject("character_book") != null && J.str(J.obj(data, "extensions"), "world").isEmpty();
     }
 
     static String now() { return stamp("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", TimeZone.getTimeZone("UTC")); }

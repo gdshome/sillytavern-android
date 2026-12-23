@@ -22,6 +22,8 @@ Version 1.6 adds a page for each character with the backstory, the gallery and a
 
 Version 1.7 adds favourites (SillyTavern's own mark), sorting, a way back into the last chat on the home screen, chats on the character's page, quick buttons above the message box, a button to the latest message, and pulling the last reply aside to see its other versions.
 
+Version 1.8 adds a settings screen, importing character cards, taking back a deletion, and copies of the lists and the last 40 chats on the phone. The copies show at once and can be read without a connection. They are in the app's private cache, not encrypted, and go when you refresh, change the connection or clear them in the settings.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

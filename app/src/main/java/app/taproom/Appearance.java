@@ -38,6 +38,8 @@ final class Appearance {
     /** Whether the row of buttons above the message box is shown. */
     static boolean quick() { return App.notes().getBoolean("quick", true); }
 
+    static void flipQuick() { App.notes().edit().putBoolean("quick", !quick()).apply(); }
+
     static boolean plain() { return backdrop().equals(PLAIN); }
 
     static boolean own() { return backdrop().equals(OWN) && photo().exists(); }
@@ -47,18 +49,17 @@ final class Appearance {
     /** forget removes the background that SillyTavern keeps for the open chat. It is null when there is none. */
     static void open(final Activity a, final Runnable changed, final Runnable forget) {
         List<Picker.Option> all = new ArrayList<Picker.Option>();
-        String size = App.notes().getString("textSize", "16");
-        all.add(new Picker.Option("size", "Text size", SIZES[Arrays.asList(SIZES).indexOf(size) + 1]));
+        all.add(new Picker.Option("size", "Text size", sizeName()));
         all.add(swatch("theirs", "Their messages", theirs()));
         all.add(swatch("mine", "Your messages", mine()));
-        all.add(new Picker.Option("backdrop", "Background", plain() ? "None" : own() ? "Your own picture" : "The character's picture"));
+        all.add(new Picker.Option("backdrop", "Background", backdropName()));
         all.add(new Picker.Option("quick", quick() ? "Hide the quick buttons" : "Show the quick buttons", "Continue, New version, Write for me and Make a picture, above the message box"));
         if (forget != null) all.add(new Picker.Option("forget", "Remove this chat's own background", "It was set by SillyTavern or by /sd background."));
         new Picker(a, "Appearance", "", false, new Picker.Chosen() {
             @Override public void on(Picker.Option o) {
                 if (o.value.equals("size")) sizes(a, changed);
                 else if (o.value.equals("backdrop")) backdrops(a, changed);
-                else if (o.value.equals("quick")) { App.notes().edit().putBoolean("quick", !quick()).apply(); changed.run(); }
+                else if (o.value.equals("quick")) { flipQuick(); changed.run(); }
                 else if (o.value.equals("forget")) forget.run();
                 else colours(a, o.value, o.title, changed);
             }
@@ -71,7 +72,11 @@ final class Appearance {
         return o;
     }
 
-    private static void sizes(Activity a, final Runnable changed) {
+    static String sizeName() { return SIZES[Arrays.asList(SIZES).indexOf(App.notes().getString("textSize", "16")) + 1]; }
+
+    static String backdropName() { return plain() ? "None" : own() ? "Your own picture" : "The character's picture"; }
+
+    static void sizes(Activity a, final Runnable changed) {
         List<Picker.Option> all = new ArrayList<Picker.Option>();
         for (int i = 0; i < SIZES.length; i += 2) all.add(new Picker.Option(SIZES[i], SIZES[i + 1], ""));
         new Picker(a, "Text size", App.notes().getString("textSize", "16"), false, new Picker.Chosen() {
@@ -79,7 +84,7 @@ final class Appearance {
         }).show().fill(all, "");
     }
 
-    private static void colours(Activity a, final String which, String title, final Runnable changed) {
+    static void colours(Activity a, final String which, String title, final Runnable changed) {
         List<Picker.Option> all = new ArrayList<Picker.Option>();
         for (int i = 0; i < COLOURS.length; i += 2) all.add(swatch(String.valueOf(COLOURS[i + 1]), (String) COLOURS[i], (Integer) COLOURS[i + 1]));
         int now = (which.equals("mine") ? mine() : theirs()) & 0xFFFFFF;
@@ -88,7 +93,7 @@ final class Appearance {
         }).show().fill(all, "");
     }
 
-    private static void backdrops(final Activity a, final Runnable changed) {
+    static void backdrops(final Activity a, final Runnable changed) {
         List<Picker.Option> all = new ArrayList<Picker.Option>();
         all.add(new Picker.Option(CHARACTER, "The character's picture", ""));
         all.add(new Picker.Option(OWN, "Your own picture", "Choose one from this phone"));

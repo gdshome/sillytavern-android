@@ -7,6 +7,8 @@ import org.json.JSONTokener;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -352,6 +354,45 @@ public class StClient {
                 throw e;
             } finally {
                 cancel.attach(null);
+                c.disconnect();
+            }
+        }
+    }
+
+    /** Sends a file the way a web form does. Returns the answer's text. */
+    public String upload(String path, String[] fields, String fileField, String fileName, File file) throws IOException {
+        String line = "----taproom" + Long.toHexString(Double.doubleToLongBits(Math.random()));
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < fields.length; i += 2) b.append("--").append(line).append("\r\nContent-Disposition: form-data; name=\"").append(fields[i]).append("\"\r\n\r\n").append(fields[i + 1]).append("\r\n");
+        b.append("--").append(line).append("\r\nContent-Disposition: form-data; name=\"").append(fileField).append("\"; filename=\"").append(fileName).append("\"\r\nContent-Type: application/octet-stream\r\n\r\n");
+        byte[] head = b.toString().getBytes("UTF-8"), tail = ("\r\n--" + line + "--\r\n").getBytes("UTF-8");
+        for (int attempt = 0; ; attempt++) {
+            if (attempt == 0 && unsure()) settle();
+            HttpURLConnection c = open("POST", path, 300000);
+            try {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + line);
+                c.setFixedLengthStreamingMode(head.length + file.length() + tail.length);
+                OutputStream out;
+                try { out = c.getOutputStream(); } catch (IOException e) { throw new NotSent(e); }
+                InputStream in = new FileInputStream(file);
+                try {
+                    out.write(head);
+                    byte[] part = new byte[65536];
+                    for (int n; (n = in.read(part)) > 0; ) out.write(part, 0, n);
+                    out.write(tail);
+                } finally { in.close(); out.close(); }
+                int code = c.getResponseCode();
+                keepCookies(c);
+                fromCloudflare(c, code);
+                if (code == 403 && attempt == 0) { c.disconnect(); connect(); continue; }
+                if (code == 413) throw new StException("The file is too large for the server, or for a service in front of it.");
+                if (code >= 400) throw new StException("SillyTavern didn't accept the file (error " + code + ").");
+                return new String(readAll(c.getInputStream()), "UTF-8");
+            } catch (IOException e) {
+                if (e instanceof NotSent && attempt == 0 && otherWay()) { connect(); continue; }
+                throw explain(e);
+            } finally {
                 c.disconnect();
             }
         }

@@ -47,7 +47,7 @@ final class Photos {
         } finally { copy.delete(); }
     }
 
-    private static File copy(Uri from) throws IOException {
+    static File copy(Uri from) throws IOException {
         InputStream in = App.context().getContentResolver().openInputStream(from);
         if (in == null) return null;
         File copy = File.createTempFile("chosen", null, App.cache());

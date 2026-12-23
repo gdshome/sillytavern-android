@@ -106,6 +106,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         follow = true;
         opened = false;
         problemBox.setVisibility(View.GONE);
+        undoBox.setVisibility(View.GONE);
         title.setText(name);
         if (finding != null) endFind();
         backdrop();
@@ -252,6 +253,19 @@ public class ChatActivity extends Activity implements Session.Screen {
         body.addView(jumper, jp);
         page.addView(body, new LinearLayout.LayoutParams(Ui.FILL, 0, 1));
 
+        LinearLayout undo = Ui.row(this);
+        undo.setBackgroundColor(0xF2211E2A);
+        undo.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        undoText = Ui.text(this, "", 14, Ui.TEXT);
+        undoText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        undo.addView(undoText, Ui.grow(Ui.WRAP));
+        TextView restore = Ui.button(this, "Undo", false);
+        restore.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (session.busy) return; undoBox.setVisibility(View.GONE); session.undo(); } });
+        undo.addView(restore);
+        undoBox = undo;
+        undo.setVisibility(View.GONE);
+        page.addView(undo);
+
         LinearLayout box = Ui.row(this);
         box.setBackgroundColor(0xF2211E2A);
         box.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
@@ -363,7 +377,7 @@ public class ChatActivity extends Activity implements Session.Screen {
 
     private void showJump() {
         int n = session.rows.size();
-        boolean away = session.loaded && n > 0 && !follow && !atEnd();
+        boolean away = n > 0 && !follow && !atEnd();
         if (!away) seen = n;
         if (seen > n) seen = n;
         arrived.setVisibility(n > seen && !session.rows.get(n - 1).mine ? View.VISIBLE : View.GONE);
@@ -456,7 +470,7 @@ public class ChatActivity extends Activity implements Session.Screen {
 
     private void sendOrStop() {
         if (session.busy) { if (!session.writing.isEmpty()) session.stop(); return; }
-        if (!session.loaded) return;
+        if (!session.loaded) { if (!session.rows.isEmpty()) Toast.makeText(this, "This is a saved copy. Tap Try again to connect, then send.", Toast.LENGTH_LONG).show(); return; }
         problemBox.setVisibility(View.GONE);
         String text = input.getText().toString().trim();
         follow = true;
@@ -486,15 +500,17 @@ public class ChatActivity extends Activity implements Session.Screen {
     // ---- Updates from the session ----
 
     @Override public void changed() {
-        progress.setVisibility(!session.loaded && session.busy ? View.VISIBLE : View.GONE);
-        model.setText(session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.model);
+        boolean copy = !session.loaded && !session.rows.isEmpty();
+        progress.setVisibility(!session.loaded && session.busy && !copy ? View.VISIBLE : View.GONE);
+        model.setText(copy ? session.busy ? "Updating…" : "Saved copy" : session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.model);
         if (!behind.equals(session.background) || !faceVersion.equals(Images.version(session.avatar))) backdrop();
         boolean writing = session.busy && !session.writing.isEmpty();
         send.setImageResource(writing ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(writing ? "Stop" : "Send");
         if (finding != null) { collect(); hit = Math.min(hit, hits.size() - 1); }
         adapter.notifyDataSetChanged();
-        if (session.loaded && !opened) { opened = true; follow = true; }
+        if (!session.canUndo()) undoBox.setVisibility(View.GONE);
+        if (!session.rows.isEmpty() && !opened) { opened = true; follow = true; }
         toEnd();
         quick();
         jump();
@@ -515,9 +531,20 @@ public class ChatActivity extends Activity implements Session.Screen {
 
     @Override public void problem(String message, String unsent) {
         if (unsent != null && input.length() == 0) { input.setText(unsent); input.setSelection(input.length()); }
-        problem.setText(message);
+        problem.setText(!session.loaded && !session.rows.isEmpty() ? "You're reading the copy saved on this phone. " + message : message);
         problemBox.setVisibility(View.VISIBLE);
     }
+
+    @Override public void deleted(int n) {
+        undoText.setText(n == 1 ? "Message deleted" : n + " messages deleted");
+        undoBox.setVisibility(View.VISIBLE);
+        undoBox.removeCallbacks(tooLate);
+        undoBox.postDelayed(tooLate, 10000);
+    }
+
+    private View undoBox;
+    private TextView undoText;
+    private final Runnable tooLate = new Runnable() { @Override public void run() { undoBox.setVisibility(View.GONE); } };
 
     @Override public void suggestion(String text) { input.setText(text); input.setSelection(input.length()); input.requestFocus(); }
 
@@ -542,7 +569,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                     Appearance.open(ChatActivity.this, restyle, session.background.isEmpty() ? null : new Runnable() { @Override public void run() { session.clearBackground(); } });
                     return true;
                 }
-                if (i.getItemId() == 6) { if (session.loaded) startFind(); return true; }
+                if (i.getItemId() == 6) { if (!session.rows.isEmpty()) startFind(); return true; }
                 if (i.getItemId() == 7) { setup(); return true; }
                 if (session.busy) { Toast.makeText(ChatActivity.this, "Wait for the reply, or stop it first.", Toast.LENGTH_SHORT).show(); return true; }
                 switch (i.getItemId()) {
@@ -630,13 +657,16 @@ public class ChatActivity extends Activity implements Session.Screen {
         final boolean last = index == session.rows.size() - 1, drawn = !r.pictures.isEmpty() || r.video;
         final List<String> names = new ArrayList<String>();
         names.add(drawn ? "Copy the prompt" : "Copy");
-        if (!r.draw.isEmpty()) names.add("Draw this again");
-        names.add("Edit");
-        if (last && !drawn && !r.hidden && (r.mine || index > 0)) names.add(r.mine ? "Get a reply" : "Write another version");
-        if (last && !drawn && !r.mine && !r.hidden) names.add("Continue this reply");
-        names.add("Branch from here");
-        names.add("Delete");
-        if (!last) names.add("Delete from here down");
+        if (session.loaded && !r.draw.isEmpty()) names.add("Draw this again");
+        // The copy on this phone can be read, but not changed.
+        if (session.loaded) {
+            names.add("Edit");
+            if (last && !drawn && !r.hidden && (r.mine || index > 0)) names.add(r.mine ? "Get a reply" : "Write another version");
+            if (last && !drawn && !r.mine && !r.hidden) names.add("Continue this reply");
+            names.add("Branch from here");
+            names.add("Delete");
+            if (!last) names.add("Delete from here down");
+        }
         new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int i) {
                 String a = names.get(i);
@@ -673,9 +703,11 @@ public class ChatActivity extends Activity implements Session.Screen {
     }
 
     private void delete(final int index, final boolean after) {
+        // One message can be put back for a while, so it needs no question first.
+        if (!after) { session.delete(index, false); return; }
         int n = session.rows.size() - index;
-        new AlertDialog.Builder(this).setMessage(after ? "Delete this message and the " + (n - 1) + " after it? They are removed from the server too." : "Delete this message? It is removed from the server too.")
-                .setPositiveButton("Delete", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { session.delete(index, after); } })
+        new AlertDialog.Builder(this).setMessage("Delete this message and the " + (n - 1) + " after it? They are removed from the server too.")
+                .setPositiveButton("Delete", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { session.delete(index, true); } })
                 .setNegativeButton("Cancel", null).show();
     }
 
@@ -806,7 +838,7 @@ public class ChatActivity extends Activity implements Session.Screen {
 
         /** Whether the message can be pulled: only the last reply has versions. */
         boolean pulls(int i) {
-            if (session.busy || i != session.rows.size() - 1) return false;
+            if (session.busy || !session.loaded || i != session.rows.size() - 1) return false;
             Session.Row r = session.rows.get(i);
             return !r.mine && !r.hidden && r.pictures.isEmpty() && !r.video && (session.rows.size() > 1 || r.swipes > 1);
         }
@@ -818,7 +850,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         boolean writes(int step) { Session.Row r = session.rows.get(session.rows.size() - 1); return step > 0 && session.rows.size() > 1 && r.swipe + 1 >= Math.max(1, r.swipes); }
 
         void swipe(int step) {
-            if (session.busy || session.rows.isEmpty()) return;
+            if (session.busy || !session.loaded || session.rows.isEmpty()) return;
             Session.Row r = session.rows.get(session.rows.size() - 1);
             int to = r.swipe + step;
             follow = true;
@@ -898,7 +930,7 @@ public class ChatActivity extends Activity implements Session.Screen {
             h.text.setVisibility(drawn && !writing && text.isEmpty() ? View.GONE : View.VISIBLE);
             gallery(h, r);
             boolean greeting = session.rows.size() == 1;
-            boolean choices = end && !writing && !drawn && r != null && !mine && !r.hidden && (!greeting || r.swipes > 1);
+            boolean choices = session.loaded && end && !writing && !drawn && r != null && !mine && !r.hidden && (!greeting || r.swipes > 1);
             h.swipes.setVisibility(choices ? View.VISIBLE : View.GONE);
             if (choices) {
                 int all = Math.max(1, r.swipes);
