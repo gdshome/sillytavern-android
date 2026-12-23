@@ -18,6 +18,8 @@ Version 1.5 adds:
 - "Test connection", which names the step that fails.
 - Text size, bubble colours and your own background picture. These stay on the phone.
 
+Version 1.6 adds a page for each character with the backstory, the gallery and a chat button. The gallery is SillyTavern's own (`user/images/<character>`, or the folder chosen there). Pictures can be added from the phone and deleted. Videos in it aren't shown.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

@@ -438,7 +438,7 @@ public class Chat {
 
     static String now() { return stamp("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", TimeZone.getTimeZone("UTC")); }
 
-    private static String stamp(String pattern, TimeZone zone) {
+    static String stamp(String pattern, TimeZone zone) {
         SimpleDateFormat f = new SimpleDateFormat(pattern, Locale.US);
         f.setTimeZone(zone);
         return f.format(new Date());

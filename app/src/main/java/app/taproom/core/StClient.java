@@ -294,7 +294,7 @@ public class StClient {
     public byte[] file(String path) throws IOException {
         if (path.contains("://") || path.startsWith("data:") || path.contains("..")) throw new StException("No image");
         StringBuilder p = new StringBuilder();
-        for (String part : path.split("[?#]")[0].split("/")) if (!part.isEmpty()) p.append('/').append(part.matches("([^%]|%[0-9A-Fa-f]{2})*%[0-9A-Fa-f]{2}([^%]|%[0-9A-Fa-f]{2})*") ? part : URLEncoder.encode(part, "UTF-8").replace("+", "%20"));
+        for (String part : path.split("[?#]")[0].split("/")) if (!part.isEmpty()) p.append('/').append(part.matches("([^%]|%[0-9A-Fa-f]{2})*%[0-9A-Fa-f]{2}([^%]|%[0-9A-Fa-f]{2})*") ? uri(part).replace("%25", "%") : URLEncoder.encode(part, "UTF-8").replace("+", "%20"));
         Reply r = send("GET", p.toString(), null, 60000);
         if (r.code != 200) throw new StException("No image");
         return r.body;

@@ -4,17 +4,12 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Matrix;
-import android.media.ExifInterface;
 import android.net.Uri;
 import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -126,35 +121,10 @@ final class Appearance {
     }
 
     private static boolean keep(Uri from) throws IOException {
-        File copy = new File(App.cache(), "chosen"), part = new File(App.context().getFilesDir(), "background.part");
-        try {
-            InputStream in = App.context().getContentResolver().openInputStream(from);
-            if (in == null) return false;
-            FileOutputStream out = new FileOutputStream(copy);
-            try {
-                byte[] b = new byte[65536];
-                for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
-            } finally { out.close(); in.close(); }
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(copy.getPath(), o);
-            int sample = 1;
-            while (Math.min(o.outWidth, o.outHeight) / (sample * 2) >= 1080) sample *= 2;
-            o = new BitmapFactory.Options();
-            o.inSampleSize = sample;
-            Bitmap p = BitmapFactory.decodeFile(copy.getPath(), o);
-            if (p == null) return false;
-            // Cameras store a photo as the sensor saw it and only note which way was up.
-            int way = 1;
-            try { way = new ExifInterface(copy.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1); } catch (IOException ignored) { }
-            int turn = way == 6 ? 90 : way == 3 ? 180 : way == 8 ? 270 : 0;
-            if (turn != 0) { Matrix m = new Matrix(); m.setRotate(turn); p = Bitmap.createBitmap(p, 0, 0, p.getWidth(), p.getHeight(), m, true); }
-            FileOutputStream to = new FileOutputStream(part);
-            boolean whole;
-            try { whole = p.compress(Bitmap.CompressFormat.JPEG, 90, to); } finally { to.close(); }
-            return whole && part.renameTo(photo());
-        } finally {
-            copy.delete();
-        }
+        File part = new File(App.context().getFilesDir(), "background.part");
+        FileOutputStream to = new FileOutputStream(part);
+        boolean whole;
+        try { whole = Photos.jpeg(from, to, 1080); } finally { to.close(); }
+        return whole && part.renameTo(photo());
     }
 }

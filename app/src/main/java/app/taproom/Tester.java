@@ -30,7 +30,7 @@ final class Tester {
         lines.addView(busy);
         ScrollView scroll = new ScrollView(a);
         scroll.addView(lines);
-        final StringBuffer report = new StringBuffer("Taproom 1.5 connection test\n");
+        final StringBuffer report = new StringBuffer("Taproom 1.6 connection test\n");
         final AlertDialog d = new AlertDialog.Builder(a).setTitle("Connection test").setView(scroll).setPositiveButton("Close", null)
                 .setNeutralButton("Copy report", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { Crash.copy(a, report.toString()); } }).show();
         final Checkup test = new Checkup(new Checkup.Report() {

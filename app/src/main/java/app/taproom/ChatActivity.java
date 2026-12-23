@@ -2,7 +2,6 @@ package app.taproom;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.Dialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -21,7 +20,6 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
@@ -82,7 +80,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     @Override protected void onStop() {
         super.onStop();
         visible = false;
-        if (viewer != null && (Lock.on() || isFinishing())) { viewer.dismiss(); viewer = null; }
+        if (viewer != null) viewer.left(this);
         if (session.screen == this) session.screen = null;
         App.notes().edit().putString("draft:" + session.avatar, input.getText().toString()).apply();
     }
@@ -474,27 +472,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         }).show().fill(all, "");
     }
 
-    /** Shows a picture on the whole screen. A tap closes it. */
-    private void view(String path, String title) {
-        final Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        FrameLayout box = new FrameLayout(this);
-        final ProgressBar wait = new ProgressBar(this);
-        box.addView(wait, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
-        final ImageView v = new ImageView(this);
-        v.setContentDescription(title.isEmpty() ? "Picture. Tap to close." : title + ". Tap to close.");
-        v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { d.dismiss(); } });
-        box.addView(v, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
-        // The copy from the bubble shows at once and is replaced by the sharp one.
-        Images.load(Images.CHAT, path, new Images.Done() { @Override public void got(Bitmap b) { if (v.getDrawable() == null) v.setImageBitmap(b); } });
-        Images.load(Images.VIEW, path, new Images.Done() { @Override public void got(Bitmap b) { wait.setVisibility(View.GONE); v.setImageBitmap(b); } });
-        d.setContentView(box);
-        // The app lock hides screens, but a dialog has a window of its own.
-        if (Lock.on()) d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        viewer = d;
-        d.show();
-    }
-
-    private Dialog viewer;
+    private Viewer viewer;
 
     private void chats() {
         final Session s = session;
@@ -694,7 +672,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                     v.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View w) { actions(h.position); return true; } });
                 }
                 v.setContentDescription(r.draw.isEmpty() ? "Picture" : "Picture: " + r.draw);
-                v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { view(path, r.draw); } });
+                v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { viewer = Viewer.one(ChatActivity.this, path, r.draw); } });
                 if (path.equals(v.getTag()) && v.getDrawable() != null) continue;
                 v.setTag(path);
                 v.setImageDrawable(null);

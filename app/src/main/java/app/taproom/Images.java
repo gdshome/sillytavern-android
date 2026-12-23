@@ -24,7 +24,7 @@ final class Images {
 
     static final String SMALL = "small", FULL = "full";
     /** Pictures inside chats, given as a path on the server: for a bubble or backdrop, and for the whole screen. */
-    static final String CHAT = "chat", VIEW = "view";
+    static final String CHAT = "chat", VIEW = "view", TILE = "tile";
 
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>((int) Math.min(64L << 20, Runtime.getRuntime().maxMemory() / 5)) {
         @Override protected int sizeOf(String key, Bitmap b) { return b.getByteCount(); }
@@ -81,7 +81,7 @@ final class Images {
         POOL.execute(new Runnable() {
             @Override public void run() {
                 Bitmap b = null;
-                try { b = size.equals(VIEW) ? shrink(client.file(file), 1200) : !size.equals(SMALL) ? full(client, file, size.equals(CHAT)) : shrink(client.thumbnail("avatar", file), 256); } catch (Exception ignored) { } catch (OutOfMemoryError ignored) { }
+                try { b = size.equals(VIEW) ? shrink(client.file(file), 1200) : !size.equals(SMALL) ? full(client, file, size) : shrink(client.thumbnail("avatar", file), 256); } catch (Exception ignored) { } catch (OutOfMemoryError ignored) { }
                 final Bitmap got = b;
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
@@ -97,13 +97,13 @@ final class Images {
         });
     }
 
-    private static Bitmap full(StClient client, String file, boolean chat) throws Exception {
-        File dir = folder(), saved = new File(dir, Integer.toHexString((client.base() + "|" + file).hashCode()) + "-" + file.length() + ".jpg");
+    private static Bitmap full(StClient client, String file, String size) throws Exception {
+        File dir = folder(), saved = new File(dir, Integer.toHexString((client.base() + "|" + file).hashCode()) + "-" + file.length() + (size.equals(TILE) ? "t" : "") + ".jpg");
         if (saved.exists()) {
             Bitmap b = BitmapFactory.decodeFile(saved.getPath());
             if (b != null) return b;
         }
-        Bitmap b = shrink(chat ? client.file(file) : client.picture(file), chat ? 720 : 480);
+        Bitmap b = shrink(size.equals(FULL) ? client.picture(file) : client.file(file), size.equals(CHAT) ? 720 : size.equals(TILE) ? 240 : 480);
         if (b == null) return null;
         dir.mkdirs();
         File part = new File(dir, saved.getName() + "." + Thread.currentThread().getId());

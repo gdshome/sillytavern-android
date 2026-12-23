@@ -123,7 +123,8 @@ public class MainActivity extends Activity {
                 if (i >= shown.size()) return;
                 Item it = shown.get(i);
                 Ui.hideKeyboard(MainActivity.this);
-                startActivity(new Intent(MainActivity.this, ChatActivity.class).putExtra("avatar", it.avatar).putExtra("name", it.name).putExtra("file", it.file));
+                if (showRecent) chat(it);
+                else startActivity(new Intent(MainActivity.this, CharacterActivity.class).putExtra("avatar", it.avatar).putExtra("name", it.name));
             }
         };
         int gap = Ui.dp(this, 10);
@@ -181,6 +182,8 @@ public class MainActivity extends Activity {
         section(false);
         load(true);
     }
+
+    private void chat(Item it) { startActivity(new Intent(this, ChatActivity.class).putExtra("avatar", it.avatar).putExtra("name", it.name).putExtra("file", it.file)); }
 
     private int columns() { return Math.max(2, getResources().getConfiguration().screenWidthDp / 190); }
 
@@ -380,7 +383,7 @@ public class MainActivity extends Activity {
         else say(showRecent ? "No chats yet. Pick a character to start one." : "No characters on this server yet. Import one in SillyTavern, then refresh.", !showRecent);
     }
 
-    private static final class Holder { ImageView image; TextView name, line, time, star; }
+    private static final class Holder { ImageView image; TextView name, line, time, star, chat; }
 
     /** A picture card that is half as tall again as it is wide, like character cards. */
     private static final class Card extends FrameLayout {
@@ -403,6 +406,7 @@ public class MainActivity extends Activity {
             Holder h = (Holder) old.getTag();
             Item it = shown.get(i);
             h.name.setText(it.name);
+            if (h.chat != null) { h.chat.setTag(it); h.chat.setContentDescription("Chat with " + it.name); }
             h.line.setText(it.line);
             h.line.setVisibility(it.line.isEmpty() ? View.GONE : View.VISIBLE);
             if (h.star != null) h.star.setVisibility(it.favourite ? View.VISIBLE : View.GONE);
@@ -433,8 +437,13 @@ public class MainActivity extends Activity {
             words.addView(h.line);
             TextView chat = Ui.text(c, "Chat", 13, Ui.GROUND);
             chat.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            chat.setPadding(Ui.dp(c, 16), Ui.dp(c, 5), Ui.dp(c, 16), Ui.dp(c, 5));
-            chat.setBackground(Ui.round(c, 0xFFFFFFFF, 16));
+            chat.setPadding(Ui.dp(c, 18), Ui.dp(c, 8), Ui.dp(c, 18), Ui.dp(c, 8));
+            chat.setBackground(Ui.round(c, 0xFFFFFFFF, 18));
+            // The card opens the character's page. This goes straight to the chat, and must leave the card's own taps alone.
+            f.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            chat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Ui.hideKeyboard(MainActivity.this); chat((Item) v.getTag()); } });
+            chat.setFocusable(false);
+            h.chat = chat;
             LinearLayout.LayoutParams p = Ui.size(Ui.WRAP, Ui.WRAP);
             p.topMargin = Ui.dp(c, 8);
             p.gravity = Gravity.END;
