@@ -42,7 +42,9 @@ public class CharacterActivity extends Activity {
     private static final int ADD = 8, LINES = 8;
     private String avatar, name;
     private final Tiles adapter = new Tiles();
-    private List<String> story = new ArrayList<String>(), pictures = new ArrayList<String>();
+    private List<String> pictures = new ArrayList<String>();
+    /** Null until it is known. */
+    private String story;
     private Gallery gallery;
     private boolean loading, again, adding, whole;
     private FrameLayout hero;
@@ -242,7 +244,7 @@ public class CharacterActivity extends Activity {
                 final List<Picker.Option> files = new ArrayList<Picker.Option>();
                 boolean liked = false;
                 Gallery g = null;
-                List<String> words = null;
+                String words = null;
                 String failed = null;
                 try {
                     Setup s = Setup.load(client, Switcher.choices());
@@ -255,7 +257,7 @@ public class CharacterActivity extends Activity {
                     g = Gallery.open(client, s, c);
                 } catch (IOException e) { failed = Ui.message(e); } catch (RuntimeException e) { failed = "This character couldn't be read (" + e + ")."; }
                 final Gallery got = g;
-                final List<String> told = words;
+                final String told = words;
                 final String problem = failed;
                 final boolean marked = liked;
                 App.MAIN.post(new Runnable() {
@@ -270,7 +272,7 @@ public class CharacterActivity extends Activity {
                             chats = files;
                             talks();
                         }
-                        if (told != null && (story.isEmpty() || !told.equals(story))) { story = told; tell(); }
+                        if (told != null && !told.equals(story)) { story = told; tell(); }
                         if (got != null) {
                             gallery = got;
                             pictures = got.pictures;
@@ -291,28 +293,25 @@ public class CharacterActivity extends Activity {
 
     private void say(String text) { note.setText(text); note.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE); }
 
-    /** Shows the start of the backstory. The rest of the card opens with it. */
+    /** Shows the start of the backstory, or all of it. */
     private void tell() {
         about.removeAllViews();
         if (story.isEmpty()) { about.addView(Ui.text(this, "This card has no backstory.", 15, Ui.MUTED)); return; }
-        for (int i = 0; i < (whole ? story.size() : 2); i += 2) {
-            TextView t = Ui.title(this, story.get(i), 18);
-            t.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
-            about.addView(t);
-            TextView text = Ui.text(this, "", Appearance.textSize(), 0xFFE6E2F0);
-            text.setLineSpacing(0, 1.15f);
-            text.setText(Rich.format(story.get(i + 1)));
-            if (whole) text.setTextIsSelectable(true); else { text.setMaxLines(LINES); text.setEllipsize(TextUtils.TruncateAt.END); }
-            about.addView(text);
-        }
+        TextView t = Ui.title(this, "Backstory", 18);
+        t.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        about.addView(t);
+        final TextView text = Ui.text(this, "", Appearance.textSize(), 0xFFE6E2F0);
+        text.setLineSpacing(0, 1.15f);
+        text.setText(Rich.format(story));
+        if (whole) text.setTextIsSelectable(true); else { text.setMaxLines(LINES); text.setEllipsize(TextUtils.TruncateAt.END); }
+        about.addView(text);
         final TextView more = Ui.text(this, whole ? "Show less" : "Read more", 15, Ui.ACCENT);
         more.setGravity(Gravity.CENTER_VERTICAL);
         more.setMinHeight(Ui.dp(this, 48));
         more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { whole = !whole; tell(); } });
         about.addView(more);
-        if (whole || story.size() > 2) return;
+        if (whole) return;
         // A short text needs no button. How many lines it takes is only known once it is on the screen.
-        final TextView text = (TextView) about.getChildAt(1);
         text.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 if (text.getLayout() == null) return;

@@ -53,18 +53,11 @@ public class Gallery {
 
     public void delete(String picture) throws IOException { client.call("/api/images/delete", J.of("path", URLDecoder.decode(picture, "UTF-8")), new StClient.Cancel()); }
 
-    /** The parts of a card that tell who the character is: title and text, in turns. */
-    public static List<String> story(Setup setup, JSONObject character) {
+    /** The character's backstory, which SillyTavern calls the description. May be empty. */
+    public static String story(Setup setup, JSONObject character) {
         Macros m = new Macros();
         m.user = J.str(setup.persona(new JSONObject()), "name", "User");
         m.character = J.str(character, "name");
-        List<String> out = new ArrayList<String>();
-        String notes = J.str(J.obj(character, "data"), "creator_notes");
-        String[] all = {"Backstory", J.str(character, "description"), "Personality", J.str(character, "personality"), "Scenario", J.str(character, "scenario"), "Creator's notes", notes.isEmpty() ? J.str(character, "creatorcomment") : notes};
-        for (int i = 0; i < all.length; i += 2) {
-            String text = Html.text(m.fill(all[i + 1])).trim();
-            if (!text.isEmpty()) { out.add(all[i]); out.add(text); }
-        }
-        return out;
+        return Html.text(m.fill(J.str(character, "description"))).trim();
     }
 }
