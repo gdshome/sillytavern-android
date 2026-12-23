@@ -21,6 +21,7 @@ public class Setup {
 
     /** choices holds what the person picked in this app, under the names that slot() gives. Nothing of it is sent back to the settings. */
     public Setup(JSONObject reply, JSONObject choices) throws IOException {
+        this.reply = reply;
         try {
             root = new JSONObject(J.str(reply, "settings", "{}"));
         } catch (JSONException e) {
@@ -55,6 +56,15 @@ public class Setup {
     /** The name a choice is kept under. A model only makes sense for the service that it was picked for. */
     public String slot(String kind) {
         return kind.equals("model") ? "model|" + api + "|" + source() : kind.equals("preset") ? "preset|" + api : kind;
+    }
+
+    private final JSONObject reply;
+
+    /** The preset in use as it was saved, for the scripts that it brings along. */
+    JSONObject presetData() {
+        int at = presetNames.indexOf(preset);
+        Object saved = at < 0 ? null : J.arr(reply, isChat() ? "openai_settings" : "textgenerationwebui_presets").opt(at);
+        try { return saved instanceof JSONObject ? (JSONObject) saved : new JSONObject(String.valueOf(saved)); } catch (JSONException e) { return new JSONObject(); }
     }
 
     public List<String> presets() { return new ArrayList<String>(presetNames); }

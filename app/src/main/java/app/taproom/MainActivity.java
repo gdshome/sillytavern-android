@@ -257,15 +257,22 @@ public class MainActivity extends Activity {
         tabStrip.setVisibility(showRecent || all.size() < 2 ? View.GONE : View.VISIBLE);
     }
 
+    /** Chats read the appearance when they open, so there is nothing to redraw here. */
+    private static final Runnable NOTHING = new Runnable() { @Override public void run() { } };
+
+    @Override protected void onActivityResult(int code, int result, Intent data) { if (code == Appearance.PHOTO && result == RESULT_OK) Appearance.chosen(this, data, NOTHING); else super.onActivityResult(code, result, data); }
+
     private void menu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(Menu.NONE, 1, 1, "Refresh");
         m.getMenu().add(Menu.NONE, 3, 2, "Model, preset and persona");
+        m.getMenu().add(Menu.NONE, 5, 3, "Appearance");
         m.getMenu().add(Menu.NONE, 4, 3, "App lock");
         m.getMenu().add(Menu.NONE, 2, 4, "Connection settings");
+        m.getMenu().add(Menu.NONE, 6, 5, "Test connection");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
-                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 3) Switcher.open(MainActivity.this, "", null); else if (i.getItemId() == 4) Lock.settings(MainActivity.this); else startActivity(new Intent(MainActivity.this, ConnectActivity.class));
+                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 3) Switcher.open(MainActivity.this, "", null); else if (i.getItemId() == 5) Appearance.open(MainActivity.this, NOTHING, null); else if (i.getItemId() == 6) Tester.run(MainActivity.this); else if (i.getItemId() == 4) Lock.settings(MainActivity.this); else startActivity(new Intent(MainActivity.this, ConnectActivity.class));
                 return true;
             }
         });

@@ -11,7 +11,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import app.taproom.core.Chat;
+import app.taproom.core.Display;
 import app.taproom.core.J;
+import app.taproom.core.Painter;
 import app.taproom.core.Prompts;
 import app.taproom.core.Setup;
 import app.taproom.core.StClient;
@@ -23,8 +25,10 @@ import app.taproom.core.StException;
  */
 final class Session {
     static final class Row {
-        String name, text, thoughts;
-        boolean mine, hidden;
+        /** text is what is stored and edited, shown is what regex scripts make of it on the screen. */
+        String name, text, shown, thoughts, draw = "";
+        boolean mine, hidden, video;
+        List<String> pictures = new ArrayList<String>();
         int swipe, swipes;
         long time;
     }
@@ -44,7 +48,8 @@ final class Session {
     String model = "";
     List<Row> rows = Collections.emptyList();
     boolean loaded, busy;
-    /** What is being generated: a Prompts type, or empty. */
+    static final String PICTURE = "picture";
+    /** What is being generated: a Prompts type, PICTURE, or empty. */
     String writing = "";
     volatile String liveText = "", liveThoughts = "";
     Screen screen;
@@ -54,7 +59,10 @@ final class Session {
     private final AtomicBoolean queued = new AtomicBoolean();
     private volatile StClient.Cancel cancel;
     private Chat chat;
-    private Setup setup;
+    private Setup setup, lookFor;
+    private Display look;
+    /** The picture that SillyTavern keeps behind this chat, or empty. */
+    String background = "";
 
     Session(String avatar, String name, String file) { this.avatar = avatar; this.name = name; this.file = file; }
 
@@ -142,7 +150,7 @@ final class Session {
 
     /** Answers the last message, or adds an alternative when the last message is a reply. */
     void retry() {
-        final boolean swipe = !rows.isEmpty() && !rows.get(rows.size() - 1).mine;
+        final boolean swipe = !rows.isEmpty() && !waiting();
         generate(swipe ? Prompts.SWIPE : Prompts.NORMAL);
     }
 
@@ -152,25 +160,56 @@ final class Session {
 
     void swipeTo(final int id) { work("", null, new Job() { @Override public void run() throws IOException { chat.swipeTo(id); } }); }
 
-    void edit(final int index, final String text) { work("", null, new Job() { @Override public void run() throws IOException { chat.edit(index, text); } }); }
+    void edit(final int index, final String text) { work("", null, new Job() { @Override public void run() throws IOException { chat.edit(index, text, setup); } }); }
 
     void delete(final int index, final boolean andAfter) { work("", null, new Job() { @Override public void run() throws IOException { chat.delete(index, andAfter); } }); }
+
+    /** Runs a /sd command. */
+    void paint(final String command) {
+        work(PICTURE, command, new Job() {
+            @Override public void run() throws IOException {
+                current();
+                String check = chat.paint(Painter.Command.read(command), setup, cancel);
+                accepted();
+                suggest(check);
+            }
+        });
+    }
+
+    void clearBackground() { work("", null, new Job() { @Override public void run() throws IOException { chat.clearBackground(); } }); }
+
+    /** Whether the person spoke last. Pictures and other messages that the model doesn't see don't count. */
+    boolean waiting() {
+        for (int i = rows.size() - 1; i >= 0; i--) if (!rows.get(i).hidden) return rows.get(i).mine;
+        return false;
+    }
+
+    private void suggest(final String text) {
+        if (!text.isEmpty()) App.MAIN.post(new Runnable() {
+            @Override public void run() { if (screen != null) screen.suggestion(text); else suggested = text; }
+        });
+    }
 
     void stop() { StClient.Cancel c = cancel; if (c != null) c.cancel(); }
 
     private void reply(final String type) throws IOException {
+        display();
         final String text = chat.generate(type, setup, cancel, new Chat.Progress() {
+            private long last;
+
             @Override public void onText(String t, String r) {
-                liveText = t;
+                // Scripts can be slow, so they don't run for every single word.
+                long now = System.nanoTime();
+                if (now - last < 60000000L) return;
+                liveText = look == null ? t : look.live(t);
+                last = System.nanoTime();
                 liveThoughts = r;
                 if (queued.compareAndSet(false, true)) App.MAIN.postDelayed(new Runnable() {
                     @Override public void run() { queued.set(false); if (busy && screen != null) screen.typing(); }
                 }, 50);
             }
         });
-        if (type.equals(Prompts.IMPERSONATE) && !text.isEmpty()) App.MAIN.post(new Runnable() {
-            @Override public void run() { if (screen != null) screen.suggestion(text); else suggested = text; }
-        });
+        if (type.equals(Prompts.IMPERSONATE)) suggest(text);
     }
 
     private volatile boolean kept;
@@ -197,6 +236,7 @@ final class Session {
                 final String shown = problem;
                 final List<Row> now = copy();
                 final boolean ready = chat != null;
+                final String behind = ready ? chat.background() : "";
                 final String back = kept ? null : unsent, title = label(), from = chat == null ? "" : J.str(chat.metadata(), "main_chat"), tied = chat == null ? "" : J.str(chat.metadata(), "persona");
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
@@ -205,6 +245,7 @@ final class Session {
                         writing = "";
                         loaded = ready;
                         parent = from;
+                        background = behind;
                         locked = tied;
                         take(now, title);
                         if (asked) Keeper.end(App.context(), Session.this);
@@ -224,8 +265,8 @@ final class Session {
 
     private void publish() {
         final List<Row> now = copy();
-        final String title = label();
-        App.MAIN.post(new Runnable() { @Override public void run() { take(now, title); if (screen != null) screen.changed(); } });
+        final String title = label(), behind = chat == null ? "" : chat.background();
+        App.MAIN.post(new Runnable() { @Override public void run() { background = behind; take(now, title); if (screen != null) screen.changed(); } });
     }
 
     /** What happened while no screen was watching. The screen shows it when it comes back. */
@@ -246,9 +287,10 @@ final class Session {
     }
 
     private void announce(String kind, String problem) {
-        if (problem != null) Keeper.tell(App.context(), this, "No reply from " + name, problem);
+        if (problem != null) Keeper.tell(App.context(), this, kind.equals(PICTURE) ? "No picture of " + name : "No reply from " + name, problem);
+        else if (kind.equals(PICTURE)) Keeper.tell(App.context(), this, suggested == null ? "Your picture is ready" : "Check the prompt for your picture", suggested == null ? name : suggested);
         else if (kind.equals(Prompts.IMPERSONATE)) Keeper.tell(App.context(), this, "Your message to " + name + " is ready", suggested == null ? "" : suggested);
-        else if (!rows.isEmpty()) Keeper.tell(App.context(), this, name, rows.get(rows.size() - 1).text);
+        else if (!rows.isEmpty()) Keeper.tell(App.context(), this, name, rows.get(rows.size() - 1).shown);
     }
 
     private void take(List<Row> now, String title) {
@@ -257,14 +299,43 @@ final class Session {
         if (!title.isEmpty()) model = title;
     }
 
+    private void display() {
+        if (chat == null || setup == null || look != null && lookFor == setup) return;
+        look = new Display(setup, chat.character, chat.metadata());
+        lookFor = setup;
+    }
+
+    private static void pictures(Row r, JSONObject extra) {
+        List<JSONObject> all = J.objects(J.arr(extra, "media"));
+        int at = J.integer(extra, "media_index", 0);
+        // A gallery shows one of its pictures at a time.
+        if (all.size() > 1 && J.str(extra, "media_display").equals("gallery") && at >= 0 && at < all.size()) all = Collections.singletonList(all.get(at));
+        for (JSONObject m : all) {
+            String type = J.str(m, "type", "image");
+            if (type.equals("image") && !J.str(m, "url").isEmpty()) { r.pictures.add(J.str(m, "url")); r.draw = J.str(m, "title"); }
+            if (type.equals("video")) r.video = true;
+        }
+        // Chats from before SillyTavern 1.13.3 keep one picture here.
+        if (all.isEmpty() && !J.str(extra, "image").isEmpty()) { r.pictures.add(J.str(extra, "image")); r.draw = J.str(extra, "title"); }
+        if ((!r.pictures.isEmpty() || r.video) && !J.bool(extra, "inline_image", false)) r.shown = r.video && r.pictures.isEmpty() ? "This is a video. Open the chat in SillyTavern to watch it." : "";
+    }
+
     private List<Row> copy() {
         List<Row> out = new ArrayList<Row>();
         if (chat == null) return out;
-        for (JSONObject m : chat.messages) {
+        display();
+        int depth = 0;
+        for (JSONObject m : chat.messages) if (!J.bool(m, "is_system", false)) depth++;
+        for (int i = 0; i < chat.messages.size(); i++) {
+            JSONObject m = chat.messages.get(i);
             Row r = new Row();
+            if (!J.bool(m, "is_system", false)) depth--;
             r.name = J.str(m, "name");
             r.text = J.str(m, "mes");
+            r.shown = look == null ? r.text : look.message(m, depth, i == 0);
             r.thoughts = J.str(J.obj(m, "extra"), "reasoning");
+            if (look != null && !r.thoughts.isEmpty()) r.thoughts = look.thoughts(r.thoughts, depth);
+            pictures(r, J.obj(m, "extra"));
             r.mine = J.bool(m, "is_user", false);
             r.hidden = J.bool(m, "is_system", false);
             r.swipes = J.arr(m, "swipes").length();

@@ -17,8 +17,8 @@ import app.taproom.core.StClient;
 import app.taproom.core.StException;
 
 public class ConnectActivity extends Activity {
-    private EditText address, account, password, basicUser, basicPassword, accessId, accessSecret;
-    private LinearLayout signIn, basic, access;
+    private EditText address, account, password, basicUser, basicPassword, accessId, accessSecret, home;
+    private LinearLayout signIn, basic, access, near;
     private TextView connect, status, showSignIn, showBasic, showAccess;
     private boolean trying;
 
@@ -37,6 +37,16 @@ public class ConnectActivity extends Activity {
         address.setText(v.get("address"));
         address.setSingleLine(true);
         add(page, "Address", address);
+
+        home = Ui.field(this, "192.168.1.20:8000", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        home.setText(v.get("home"));
+        home.setSingleLine(true);
+        near = Ui.column(this);
+        add(near, "Home Wi-Fi address", home);
+        TextView how = Ui.text(this, "Taproom uses this address whenever SillyTavern answers there, and the one above everywhere else.", 14, Ui.MUTED);
+        how.setPadding(0, Ui.dp(this, 8), 0, 0);
+        near.addView(how);
+        section(page, "Use a faster address at home", near, v.get("home").isEmpty());
 
         account = Ui.field(this, "default-user", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         password = Ui.field(this, "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -76,6 +86,17 @@ public class ConnectActivity extends Activity {
         page.addView(connect, p);
         connect.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { start(); } });
 
+        TextView test = Ui.button(this, "Test connection", false);
+        LinearLayout.LayoutParams tp = Ui.size(Ui.FILL, Ui.WRAP);
+        tp.topMargin = gap;
+        page.addView(test, tp);
+        test.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View w) {
+                Ui.hideKeyboard(ConnectActivity.this);
+                Tester.run(ConnectActivity.this, value(address), value(home), value(basicUser), basicPassword.getText().toString(), value(account), password.getText().toString(), value(accessId), value(accessSecret));
+            }
+        });
+
         final String crash = App.notes().getString("crash", "");
         if (!crash.isEmpty()) Crash.offer(this, crash);
         ScrollView scroll = new ScrollView(this);
@@ -83,6 +104,8 @@ public class ConnectActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
     }
+
+    private static String value(EditText e) { return e.getText().toString().trim(); }
 
     private void add(LinearLayout to, String label, EditText field) {
         TextView t = Ui.text(this, label, 14, Ui.MUTED);
@@ -114,7 +137,7 @@ public class ConnectActivity extends Activity {
         connect.setText("Connecting…");
         status.setVisibility(View.GONE);
         final String a = account.getText().toString().trim(), p = password.getText().toString(), bu = basicUser.getText().toString().trim(), bp = basicPassword.getText().toString(), ci = accessId.getText().toString().trim(), cs = accessSecret.getText().toString().trim();
-        final StClient client = new StClient(address.getText().toString(), bu, bp, a, p, ci, cs);
+        final StClient client = new StClient(address.getText().toString(), value(home), bu, bp, a, p, ci, cs);
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 IOException failed = null;
@@ -128,6 +151,7 @@ public class ConnectActivity extends Activity {
                         if (e != null) { failed(e); return; }
                         Vault v = App.vault();
                         v.put("address", client.base());
+                        v.put("home", client.home());
                         v.put("account", a);
                         v.put("basicUser", bu);
                         v.put("accessId", ci);

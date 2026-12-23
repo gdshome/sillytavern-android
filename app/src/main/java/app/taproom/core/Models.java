@@ -19,6 +19,20 @@ public final class Models {
     public static List<String> list(StClient client, Setup setup) {
         List<String> out = new ArrayList<String>();
         String source = setup.source();
+        out.addAll(ask(client, setup));
+        if (!out.isEmpty()) { Collections.sort(out, String.CASE_INSENSITIVE_ORDER); return out; }
+        if (setup.isChat() && !source.equals("custom")) {
+            try { options(out, client.page(), source.equals("makersuite") ? "google" : source); } catch (IOException ignored) { }
+        }
+        return out;
+    }
+
+    static boolean fixed(Setup setup) { return setup.isChat() && FIXED.contains(setup.source()); }
+
+    /** Asks the service itself. */
+    static List<String> ask(StClient client, Setup setup) {
+        List<String> out = new ArrayList<String>();
+        String source = setup.source();
         try {
             if (setup.isText()) {
                 JSONObject body = J.of("api_server", Requests.server(setup.textgen, source), "api_type", source);
@@ -35,10 +49,6 @@ public final class Models {
             }
         } catch (IOException ignored) {
             // The service is unreachable or has no list. The page's own list may still help.
-        }
-        if (!out.isEmpty()) { Collections.sort(out, String.CASE_INSENSITIVE_ORDER); return out; }
-        if (setup.isChat() && !source.equals("custom")) {
-            try { options(out, client.page(), source.equals("makersuite") ? "google" : source); } catch (IOException ignored) { }
         }
         return out;
     }

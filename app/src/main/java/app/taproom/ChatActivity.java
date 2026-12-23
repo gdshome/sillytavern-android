@@ -2,10 +2,12 @@ package app.taproom;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -19,6 +21,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
@@ -26,6 +29,7 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
@@ -44,6 +48,7 @@ import java.util.Set;
 
 import app.taproom.core.Chat;
 import app.taproom.core.J;
+import app.taproom.core.Painter;
 import app.taproom.core.Prompts;
 
 public class ChatActivity extends Activity implements Session.Screen {
@@ -77,6 +82,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     @Override protected void onStop() {
         super.onStop();
         visible = false;
+        if (viewer != null && (Lock.on() || isFinishing())) { viewer.dismiss(); viewer = null; }
         if (session.screen == this) session.screen = null;
         App.notes().edit().putString("draft:" + session.avatar, input.getText().toString()).apply();
     }
@@ -107,13 +113,39 @@ public class ChatActivity extends Activity implements Session.Screen {
         if (visible) s.catchUp();
     }
 
+    /** Counts background changes, so that a picture that loads slowly can't replace a newer choice. */
+    private int backdrops;
+    private String behind = "";
+
+    private final Runnable restyle = new Runnable() {
+        // A new adapter call makes the list build its rows again with the new size and colours.
+        @Override public void run() { list.setAdapter(adapter); backdrop(); toEnd(); }
+    };
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == Appearance.PHOTO && result == RESULT_OK) Appearance.chosen(this, data, restyle); else super.onActivityResult(code, result, data);
+    }
+
     /** Puts the character's picture behind the whole window, so that the keyboard doesn't squeeze it. */
     private void backdrop() {
         final Session s = session;
         getWindow().setBackgroundDrawable(new Cover(null));
-        if (App.notes().getBoolean("plain", false)) return;
-        Images.load(Images.FULL, s.avatar, new Images.Done() {
-            @Override public void got(Bitmap b) { if (session == s && !isDestroyed() && !App.notes().getBoolean("plain", false)) getWindow().setBackgroundDrawable(new Cover(b)); }
+        final int turn = ++backdrops;
+        behind = s.background;
+        if (Appearance.plain()) return;
+        final Images.Done show = new Images.Done() {
+            @Override public void got(Bitmap b) { if (turn == backdrops && !isDestroyed()) getWindow().setBackgroundDrawable(new Cover(b)); }
+        };
+        // A background that belongs to this chat comes before the one for all chats.
+        if (!behind.isEmpty()) Images.load(Images.CHAT, behind, show);
+        else if (!Appearance.own()) Images.load(Images.FULL, s.avatar, show);
+        else App.IO.execute(new Runnable() {
+            @Override public void run() {
+                Bitmap b = null;
+                try { b = BitmapFactory.decodeFile(Appearance.photo().getPath()); } catch (OutOfMemoryError ignored) { }
+                final Bitmap got = b;
+                if (got != null) App.MAIN.post(new Runnable() { @Override public void run() { show.got(got); } });
+            }
         });
     }
 
@@ -269,7 +301,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     private void collect() {
         hits.clear();
         String q = finding.toLowerCase(Locale.getDefault());
-        if (!q.isEmpty()) for (int i = 0; i < session.rows.size(); i++) if (session.rows.get(i).text.toLowerCase(Locale.getDefault()).contains(q)) hits.add(i);
+        if (!q.isEmpty()) for (int i = 0; i < session.rows.size(); i++) if (session.rows.get(i).shown.toLowerCase(Locale.getDefault()).contains(q)) hits.add(i);
     }
 
     private void step(int by) {
@@ -319,13 +351,18 @@ public class ChatActivity extends Activity implements Session.Screen {
         String text = input.getText().toString().trim();
         follow = true;
         if (text.isEmpty()) {
-            boolean waiting = !session.rows.isEmpty() && session.rows.get(session.rows.size() - 1).mine;
-            if (waiting) session.retry(); else Toast.makeText(this, "Write a message first.", Toast.LENGTH_SHORT).show();
+            if (session.waiting()) session.retry(); else Toast.makeText(this, "Write a message first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean picture = Painter.Command.read(text) != null;
+        // SillyTavern treats every message that starts with a slash as a command too, and its commands live in its web page.
+        if (!picture && text.matches("(?s)/[A-Za-z?#:][A-Za-z0-9_-]*(\\s.*)?")) {
+            Toast.makeText(this, "Taproom only knows the /sd command. Use SillyTavern's web page for the others.", Toast.LENGTH_LONG).show();
             return;
         }
         input.setText("");
         if (finding != null) endFind();
-        session.send(text);
+        if (picture) session.paint(text); else session.send(text);
         askToNotify();
     }
 
@@ -333,14 +370,15 @@ public class ChatActivity extends Activity implements Session.Screen {
         if (session.busy) return;
         if (!session.loaded) { session.open(false); return; }
         if (input.length() > 0) { sendOrStop(); return; }
-        if (!session.rows.isEmpty() && session.rows.get(session.rows.size() - 1).mine) session.retry(); else session.refresh();
+        if (session.waiting()) session.retry(); else session.refresh();
     }
 
     // ---- Updates from the session ----
 
     @Override public void changed() {
         progress.setVisibility(!session.loaded && session.busy ? View.VISIBLE : View.GONE);
-        model.setText(session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.model);
+        model.setText(session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.model);
+        if (!behind.equals(session.background)) backdrop();
         boolean writing = session.busy && !session.writing.isEmpty();
         send.setImageResource(writing ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(writing ? "Stop" : "Send");
@@ -381,12 +419,15 @@ public class ChatActivity extends Activity implements Session.Screen {
         m.getMenu().add(Menu.NONE, 7, 3, "Model, preset and persona");
         if (!session.parent.isEmpty()) m.getMenu().add(Menu.NONE, 8, 3, "Back to the original chat");
         m.getMenu().add(Menu.NONE, 3, 3, "Write my message for me");
-        final boolean plain = App.notes().getBoolean("plain", false);
-        m.getMenu().add(Menu.NONE, 5, 4, plain ? "Show background picture" : "Hide background picture");
+        m.getMenu().add(Menu.NONE, 9, 3, "Make a picture");
+        m.getMenu().add(Menu.NONE, 5, 4, "Appearance");
         m.getMenu().add(Menu.NONE, 4, 5, "Refresh");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
-                if (i.getItemId() == 5) { App.notes().edit().putBoolean("plain", !plain).apply(); backdrop(); return true; }
+                if (i.getItemId() == 5) {
+                    Appearance.open(ChatActivity.this, restyle, session.background.isEmpty() ? null : new Runnable() { @Override public void run() { session.clearBackground(); } });
+                    return true;
+                }
                 if (i.getItemId() == 6) { if (session.loaded) startFind(); return true; }
                 if (i.getItemId() == 7) { setup(); return true; }
                 if (session.busy) { Toast.makeText(ChatActivity.this, "Wait for the reply, or stop it first.", Toast.LENGTH_SHORT).show(); return true; }
@@ -394,6 +435,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                     case 1: attach(session.avatar, session.name, "", true); break;
                     case 2: chats(); break;
                     case 8: attach(session.avatar, session.name, session.parent, false); break;
+                    case 9: if (session.loaded) pictures(); break;
                     case 3: if (session.loaded) session.generate(Prompts.IMPERSONATE); askToNotify(); break;
                     default: if (session.loaded) session.refresh(); else session.open(false); break;
                 }
@@ -404,6 +446,55 @@ public class ChatActivity extends Activity implements Session.Screen {
     }
 
     private Picker files;
+
+    /** Offers what /sd can draw without typing. */
+    private void pictures() {
+        List<Picker.Option> all = new ArrayList<Picker.Option>();
+        all.add(new Picker.Option("you", session.name, "The whole character"));
+        all.add(new Picker.Option("face", session.name + "'s face", ""));
+        all.add(new Picker.Option("me", "You", "Your persona"));
+        all.add(new Picker.Option("scene", "The story so far", ""));
+        all.add(new Picker.Option("last", "The last message", ""));
+        all.add(new Picker.Option("background", "The surroundings", "Also becomes this chat's background"));
+        all.add(new Picker.Option("", "Something else", "Describe it yourself"));
+        new Picker(this, "Make a picture of", "-", false, new Picker.Chosen() {
+            @Override public void on(Picker.Option o) {
+                if (o.value.isEmpty()) {
+                    String now = input.getText().toString();
+                    if (Painter.Command.read(now) == null) suggestion("/sd " + now);
+                    ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(input, 0);
+                    return;
+                }
+                if (session.busy) return;
+                follow = true;
+                problemBox.setVisibility(View.GONE);
+                session.paint("/sd " + o.value);
+                askToNotify();
+            }
+        }).show().fill(all, "");
+    }
+
+    /** Shows a picture on the whole screen. A tap closes it. */
+    private void view(String path, String title) {
+        final Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        FrameLayout box = new FrameLayout(this);
+        final ProgressBar wait = new ProgressBar(this);
+        box.addView(wait, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
+        final ImageView v = new ImageView(this);
+        v.setContentDescription(title.isEmpty() ? "Picture. Tap to close." : title + ". Tap to close.");
+        v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { d.dismiss(); } });
+        box.addView(v, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+        // The copy from the bubble shows at once and is replaced by the sharp one.
+        Images.load(Images.CHAT, path, new Images.Done() { @Override public void got(Bitmap b) { if (v.getDrawable() == null) v.setImageBitmap(b); } });
+        Images.load(Images.VIEW, path, new Images.Done() { @Override public void got(Bitmap b) { wait.setVisibility(View.GONE); v.setImageBitmap(b); } });
+        d.setContentView(box);
+        // The app lock hides screens, but a dialog has a window of its own.
+        if (Lock.on()) d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        viewer = d;
+        d.show();
+    }
+
+    private Dialog viewer;
 
     private void chats() {
         final Session s = session;
@@ -445,19 +536,21 @@ public class ChatActivity extends Activity implements Session.Screen {
     private void actions(final int index) {
         if (session.busy || index >= session.rows.size()) return;
         final Session.Row r = session.rows.get(index);
-        final boolean last = index == session.rows.size() - 1;
+        final boolean last = index == session.rows.size() - 1, drawn = !r.pictures.isEmpty() || r.video;
         final List<String> names = new ArrayList<String>();
-        names.add("Copy");
+        names.add(drawn ? "Copy the prompt" : "Copy");
+        if (!r.draw.isEmpty()) names.add("Draw this again");
         names.add("Edit");
-        if (last && !r.hidden && (r.mine || index > 0)) names.add(r.mine ? "Get a reply" : "Write another version");
-        if (last && !r.mine && !r.hidden) names.add("Continue this reply");
+        if (last && !drawn && !r.hidden && (r.mine || index > 0)) names.add(r.mine ? "Get a reply" : "Write another version");
+        if (last && !drawn && !r.mine && !r.hidden) names.add("Continue this reply");
         names.add("Branch from here");
         names.add("Delete");
         if (!last) names.add("Delete from here down");
         new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int i) {
                 String a = names.get(i);
-                if (a.equals("Copy")) Crash.copy(ChatActivity.this, r.text);
+                if (a.startsWith("Copy")) Crash.copy(ChatActivity.this, r.draw.isEmpty() ? r.text : r.draw);
+                else if (a.startsWith("Draw")) suggestion("/sd extend=false " + r.draw);
                 else if (a.equals("Edit")) edit(index, r.text);
                 else if (a.startsWith("Get") || a.startsWith("Write")) { follow = true; session.retry(); }
                 else if (a.startsWith("Continue")) { follow = true; session.generate(Prompts.CONTINUE); }
@@ -498,7 +591,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     // ---- Rows ----
 
     private static final class Holder {
-        LinearLayout line, bubble, swipes;
+        LinearLayout line, bubble, swipes, pictures;
         TextView time, name, thoughts, text, count;
         ImageButton left, right;
         int position;
@@ -508,7 +601,7 @@ public class ChatActivity extends Activity implements Session.Screen {
 
     private final class Rows extends BaseAdapter {
         /** A new reply gets a row of its own at the end. Other kinds change the last row. */
-        private boolean extra() { return session.busy && session.writing.equals(Prompts.NORMAL) && !session.rows.isEmpty() && (session.rows.get(session.rows.size() - 1).mine || !session.liveText.isEmpty() || !session.liveThoughts.isEmpty()); }
+        private boolean extra() { return session.busy && (session.writing.equals(Session.PICTURE) || session.writing.equals(Prompts.NORMAL)) && !session.rows.isEmpty() && (session.writing.equals(Session.PICTURE) || session.waiting() || !session.liveText.isEmpty() || !session.liveThoughts.isEmpty()); }
 
         boolean live() { return session.busy && (extra() || !session.rows.isEmpty() && (session.writing.equals(Prompts.SWIPE) || session.writing.equals(Prompts.CONTINUE))); }
 
@@ -548,13 +641,15 @@ public class ChatActivity extends Activity implements Session.Screen {
             h.line.addView(h.bubble, Ui.size(Ui.WRAP, Ui.WRAP));
             h.name = Ui.text(c, "", 13, Ui.ACTION);
             h.bubble.addView(h.name);
-            h.thoughts = Ui.text(c, "", 14, Ui.ACTION);
+            h.thoughts = Ui.text(c, "", Appearance.textSize() - 2, Ui.ACTION);
             h.thoughts.setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 8));
             h.thoughts.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { if (!openThoughts.remove(h.position)) openThoughts.add(h.position); follow = false; fill(h, h.position); }
             });
             h.bubble.addView(h.thoughts);
-            h.text = Ui.text(c, "", 16, Ui.TEXT);
+            h.pictures = Ui.column(c);
+            h.bubble.addView(h.pictures);
+            h.text = Ui.text(c, "", Appearance.textSize(), Ui.TEXT);
             h.text.setLineSpacing(0, 1.15f);
             h.bubble.addView(h.text);
             h.swipes = Ui.row(c);
@@ -582,12 +677,42 @@ public class ChatActivity extends Activity implements Session.Screen {
             if (to >= Math.max(1, r.swipes)) session.generate(Prompts.SWIPE); else if (to >= 0) session.swipeTo(to);
         }
 
+        private void gallery(final Holder h, final Session.Row r) {
+            int n = r == null ? 0 : r.pictures.size();
+            while (h.pictures.getChildCount() > n) h.pictures.removeViewAt(n);
+            for (int k = 0; k < n; k++) {
+                final String path = r.pictures.get(k);
+                ImageView v = (ImageView) h.pictures.getChildAt(k);
+                if (v == null) {
+                    v = Ui.picture(ChatActivity.this, 0, 0, 12);
+                    v.setAdjustViewBounds(true);
+                    v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+                    LinearLayout.LayoutParams p = Ui.size(Ui.dp(ChatActivity.this, 260), Ui.WRAP);
+                    p.topMargin = p.bottomMargin = Ui.dp(ChatActivity.this, 4);
+                    h.pictures.addView(v, p);
+                    v.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View w) { actions(h.position); return true; } });
+                }
+                v.setContentDescription(r.draw.isEmpty() ? "Picture" : "Picture: " + r.draw);
+                v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { view(path, r.draw); } });
+                if (path.equals(v.getTag()) && v.getDrawable() != null) continue;
+                v.setTag(path);
+                v.setImageDrawable(null);
+                // Holds the place, so that the list doesn't jump when the picture arrives.
+                v.setMinimumHeight(Ui.dp(ChatActivity.this, 260));
+                final ImageView into = v;
+                Images.load(Images.CHAT, path, new Images.Done() {
+                    @Override public void got(Bitmap b) { if (!path.equals(into.getTag())) return; into.setMinimumHeight(0); into.setImageBitmap(b); toEnd(); }
+                });
+            }
+        }
+
         void fill(Holder h, int i) {
             h.position = i;
             boolean end = i == getCount() - 1, writing = end && live(), fresh = i >= session.rows.size();
             Session.Row r = fresh ? null : session.rows.get(i);
             boolean mine = r != null && r.mine;
-            String text = r == null ? "" : r.text, thoughts = r == null ? "" : r.thoughts;
+            String text = r == null ? "" : r.shown, thoughts = r == null ? "" : r.thoughts;
             if (writing) {
                 text = session.writing.equals(Prompts.CONTINUE) ? text + " " + session.liveText : session.liveText;
                 if (!session.writing.equals(Prompts.CONTINUE)) thoughts = session.liveThoughts;
@@ -597,7 +722,7 @@ public class ChatActivity extends Activity implements Session.Screen {
             h.line.setPadding(Ui.dp(ChatActivity.this, mine ? 56 : 12), 0, Ui.dp(ChatActivity.this, mine ? 12 : 32), 0);
             if (h.bubble.getTag() == null || (Boolean) h.bubble.getTag() != mine) {
                 h.bubble.setTag(mine);
-                h.bubble.setBackground(Ui.press(ChatActivity.this, Ui.round(ChatActivity.this, mine ? Ui.MINE : Ui.THEIRS, 18), 18));
+                h.bubble.setBackground(Ui.press(ChatActivity.this, Ui.round(ChatActivity.this, mine ? Appearance.mine() : Appearance.theirs(), 18), 18));
             }
             // A time appears at the start and wherever the chat paused.
             long before = i > 0 && i - 1 < session.rows.size() ? session.rows.get(i - 1).time : 0;
@@ -605,22 +730,25 @@ public class ChatActivity extends Activity implements Session.Screen {
             h.time.setVisibility(stamp ? View.VISIBLE : View.GONE);
             if (stamp) h.time.setText(DateUtils.formatDateTime(ChatActivity.this, r.time, DateUtils.FORMAT_SHOW_TIME | (DateUtils.isToday(r.time) ? 0 : DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_ALL)));
             String who = r == null || r.name.isEmpty() ? session.name : r.name;
-            if (r != null && r.hidden) who += " · hidden from the model";
+            boolean drawn = r != null && (!r.pictures.isEmpty() || r.video);
+            if (r != null && r.hidden && !drawn) who += " · hidden from the model";
             h.name.setText(who);
             // The side already tells who speaks, unless the name isn't the one at the top of the screen.
-            h.name.setVisibility(r != null && (r.hidden || !mine && !who.equals(session.name)) ? View.VISIBLE : View.GONE);
-            h.bubble.setContentDescription(writing ? null : who + ": " + text);
-            h.bubble.setAlpha(r != null && r.hidden ? 0.6f : 1f);
+            h.name.setVisibility(r != null && (r.hidden && !drawn || !mine && !who.equals(session.name)) ? View.VISIBLE : View.GONE);
+            h.bubble.setContentDescription(writing ? null : who + ": " + (drawn && text.isEmpty() ? "Picture" : text));
+            h.bubble.setAlpha(r != null && r.hidden && !drawn ? 0.6f : 1f);
             h.thoughts.setVisibility(thoughts.isEmpty() ? View.GONE : View.VISIBLE);
             if (!thoughts.isEmpty()) h.thoughts.setText(openThoughts.contains(i) ? "Hide reasoning\n\n" + thoughts : writing && text.isEmpty() ? "Reasoning… Tap to read" : "Show reasoning");
-            if (writing && text.trim().isEmpty()) h.text.setText(thoughts.isEmpty() ? "Writing…" : "");
+            if (writing && text.trim().isEmpty()) h.text.setText(session.writing.equals(Session.PICTURE) ? "Making a picture…" : thoughts.isEmpty() ? "Writing…" : "");
             else {
                 android.text.SpannableStringBuilder shown = Rich.format(text);
                 h.found = finding == null ? -1 : Rich.mark(shown, finding);
                 h.text.setText(shown);
             }
+            h.text.setVisibility(drawn && !writing && text.isEmpty() ? View.GONE : View.VISIBLE);
+            gallery(h, r);
             boolean greeting = session.rows.size() == 1;
-            boolean choices = end && !writing && r != null && !mine && !r.hidden && (!greeting || r.swipes > 1);
+            boolean choices = end && !writing && !drawn && r != null && !mine && !r.hidden && (!greeting || r.swipes > 1);
             h.swipes.setVisibility(choices ? View.VISIBLE : View.GONE);
             if (choices) {
                 int all = Math.max(1, r.swipes);

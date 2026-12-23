@@ -10,6 +10,14 @@ Your model, preset and persona choices stay in the app. They are sent with each 
 
 Version 1.3 adds an app lock: the phone's own screen lock or a separate PIN. It keeps other people out of the app on this phone. It doesn't encrypt chats, and they can still be read in SillyTavern. A forgotten PIN can only be removed by clearing the app's data in Android's settings, after which you connect again. Chats stay on the server.
 
+Version 1.5 adds:
+
+- `/sd` (also `/imagine`, `/img`, `/image`) with the options of SillyTavern's command, and "Make a picture" in the chat menu. It uses the source, model and prompts set in SillyTavern's Image Generation extension.
+- Regex scripts: global ones, and the preset's and character's once they are allowed in SillyTavern. HTML they produce is shown as plain text.
+- A second address for the home network. The app looks for SillyTavern there with a request that carries no password, and uses the main address otherwise. After it answers, the app signs in there, so use this on Wi-Fi you trust.
+- "Test connection", which names the step that fails.
+- Text size, bubble colours and your own background picture. These stay on the phone.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.
@@ -31,7 +39,9 @@ The selected API, model, preset, prompt order, persona, author's note, lorebooks
 
 - Group chats (the lists leave them out).
 - KoboldAI Classic, NovelAI and Horde. Chat Completion and Text Completion work.
-- Extensions, regex scripts, tool calls, vector storage, images in prompts, and logit bias.
+- Other slash commands. They run in SillyTavern's web page, so the app doesn't send them.
+- Image captioning for `/sd` prompts, and playing generated videos.
+- Other extensions, tool calls, vector storage, images in prompts, and logit bias.
 - Lorebook sticky and cooldown timers, and minimum activations.
 - Token counts are estimated, so a very long chat can be cut at a slightly different message than in SillyTavern.
 
@@ -40,6 +50,7 @@ The selected API, model, preset, prompt order, persona, author's note, lorebooks
 - `core/StClient`: session cookie, CSRF token, sign-in, streaming.
 - `core/Prompts`, `Macros`, `Lore`: prompt building, ported from SillyTavern 1.20.1's web client.
 - `core/Requests`: request settings for each provider.
+- `core/Painter`: `/sd`, with one request per image service. `core/Regex`, `Display`, `Html`: regex scripts and how messages look. `core/Checkup`: the connection test.
 - `core/Chat`: the chat file, swipes, edits and saving.
 - Everything outside `core` is the interface.
 

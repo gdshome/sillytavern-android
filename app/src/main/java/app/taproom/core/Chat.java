@@ -130,6 +130,11 @@ public class Chat {
         String first = J.str(character, "first_mes");
         if (!first.isEmpty()) greetings.add(first);
         for (String s : J.strings(J.arr(J.obj(character, "data"), "alternate_greetings"))) if (!s.isEmpty()) greetings.add(s);
+        Macros mac = new Macros();
+        mac.user = J.str(setup.persona(c.metadata()), "name", "User");
+        mac.character = J.str(character, "name");
+        Regex regex = new Regex(setup, character, mac);
+        for (int i = 0; i < greetings.size(); i++) greetings.set(i, regex.run(greetings.get(i), Regex.AI_OUTPUT, Regex.STORE, Regex.NO_DEPTH));
         if (!greetings.isEmpty()) {
             String now = now();
             JSONObject m = J.of("name", J.str(character, "name"), "is_user", false, "is_system", false, "send_date", now, "mes", greetings.get(0), "extra", new JSONObject());
@@ -191,6 +196,7 @@ public class Chat {
     public void say(String text, Setup setup) throws IOException {
         check();
         Prompts p = new Prompts(setup, character, metadata(), messages, Prompts.NORMAL, new ArrayList<JSONObject>());
+        text = p.stored(text, Regex.USER_INPUT, false);
         JSONObject persona = setup.persona(metadata());
         JSONObject m = J.of("name", J.str(persona, "name"), "is_user", true, "is_system", false, "send_date", now(), "mes", p.macros().fill(text), "extra", new JSONObject());
         messages.add(m);
@@ -231,6 +237,7 @@ public class Chat {
         }
         String[] parts = splitReasoning(replies.text.toString(), replies.reasoning.toString(), setup);
         String text = p.clean(parts[0]);
+        parts[1] = p.stored(parts[1], Regex.REASONING, false);
         if (text.isEmpty()) {
             if (lost != null) throw lost;
             if (cancel.isCancelled()) return "";
@@ -248,6 +255,77 @@ public class Chat {
         save();
         if (lost != null) throw new StException(lost.getMessage() + " What had arrived was kept.");
         return text;
+    }
+
+    /**
+     * Makes a picture and puts it into the chat, as /sd does in the web interface. Returns a command for the person to
+     * check when SillyTavern is set to show the prompt first, otherwise an empty text.
+     */
+    public String paint(Painter.Command command, Setup setup, StClient.Cancel cancel) throws IOException {
+        if (command.subject.isEmpty()) throw new StException("Say what to draw, for example: /sd you, /sd face, /sd last, /sd background, or /sd a lighthouse at night.");
+        check();
+        Prompts p = new Prompts(setup, character, metadata(), messages, Prompts.QUIET, new ArrayList<JSONObject>());
+        Painter painter = new Painter(client, setup, character, p.macros(), command);
+        String subject = p.macros().fill(command.subject.replaceAll("(?i)\\{\\{charPrefix\\}\\}", "\u0003")).replace("\u0003", "{{charPrefix}}");
+        int kind = painter.kind(subject);
+        int wide = painter.width(), high = painter.height();
+        String question = painter.question(kind, subject), prompt;
+        String[] negative = {command.options.containsKey("negative") ? command.options.get("negative") : ""};
+        if (question != null) {
+            String no = setup.unsupported();
+            if (no != null) throw new StException(no);
+            p.macros().values.put("charprefix", "{{charPrefix}}");
+            prompt = painter.fromReply(quiet(question, setup, cancel));
+        } else prompt = kind == Painter.RAW_LAST ? painter.fromLast(messages) : subject;
+        if (cancel.isCancelled()) return "";
+        if (kind == Painter.FREE || kind == Painter.FREE_EXTENDED) prompt = painter.free(prompt, negative);
+        if (painter.wantsReview(kind)) return painter.review(kind, prompt);
+
+        Painter.Picture made = painter.paint(kind, prompt, negative[0], cancel);
+        if (made == null || cancel.isCancelled()) return "";
+        String name = J.str(character, "name"), folder = command.options.containsKey("gallery") && Painter.off(command.options.get("gallery")) ? "" : name;
+        String stamp = stamp("yyyy-MM-dd@HH'h'mm'm'ss's'SSS'ms'", TimeZone.getDefault());
+        String url = J.str(client.postObject("/api/images/upload", J.of("image", made.data, "format", made.format, "ch_name", folder, "filename", (folder.isEmpty() ? "" : folder + "_") + stamp.replace('.', '_'))), "path");
+        if (url.isEmpty()) throw new StException("The picture was made, but SillyTavern couldn't save it.");
+
+        // The chat may have changed while the picture was being made.
+        refresh();
+        if (kind == Painter.BACKGROUND) J.put(metadata(), "custom_background", "url(\"" + StClient.uri(url) + "\")");
+        if (!command.options.containsKey("quiet") || Painter.off(command.options.get("quiet"))) {
+            JSONObject sd = J.obj(J.obj(setup.root, "extension_settings"), "sd");
+            String template = J.str(J.obj(sd, "prompts"), "-1", "{{prompt}}");
+            p.macros().values.put("prompt", prompt);
+            p.macros().values.put("prefixedprompt", painter.full);
+            boolean video = made.format.matches("(?i)mp4|webm|mov|mkv|avi|wmv|flv|3gp|mpg|mpeg|ogv");
+            JSONObject media = J.of("url", url, "type", video ? "video" : "image", "title", prompt, "generation_type", kind, "negative", negative[0], "source", "generated");
+            if (command.options.containsKey("width") && command.options.containsKey("height")) { J.put(media, "width", wide); J.put(media, "height", high); }
+            messages.add(J.of("name", name, "is_user", false, "is_system", !J.bool(sd, "command_visible", false), "send_date", now(), "mes", p.macros().fill(template),
+                    "extra", J.of("media", new JSONArray(java.util.Collections.singletonList(media)), "media_display", "gallery", "media_index", 0, "inline_image", false)));
+        }
+        save();
+        return "";
+    }
+
+    /** The picture that SillyTavern keeps behind this chat, as a path on the server, or empty. */
+    public String background() {
+        String s = J.str(metadata(), "custom_background").trim();
+        if (s.startsWith("url(") && s.endsWith(")")) s = s.substring(4, s.length() - 1).trim();
+        if (s.length() > 1 && (s.startsWith("\"") || s.startsWith("'"))) s = s.substring(1, s.length() - 1);
+        return s;
+    }
+
+    public void clearBackground() throws IOException { check(); metadata().remove("custom_background"); save(); }
+
+    /** Asks the model something in the background. The question and the answer don't become part of the chat. */
+    private String quiet(String question, Setup setup, StClient.Cancel cancel) throws IOException {
+        List<JSONObject> entries = Lore.entries(client, setup, character, metadata(), setup.persona(metadata()));
+        Prompts p = new Prompts(setup, character, metadata(), messages, Prompts.QUIET, entries);
+        p.macros().values.put("charprefix", "{{charPrefix}}");
+        p.ask(question);
+        Replies replies = new Replies(false, null);
+        if (setup.isChat()) client.generate("/api/backends/chat-completions/generate", Requests.chat(setup, p, p.chatMessages(), Prompts.QUIET, J.str(character, "name"), file), cancel, replies);
+        else client.generate("/api/backends/text-completions/generate", Requests.text(setup, p, p.textPrompt()), cancel, replies);
+        return p.clean(splitReasoning(replies.text.toString(), "", setup)[0]);
     }
 
     /** Separates a <think> block that arrived inside the text, when SillyTavern is set to do that. */
@@ -340,9 +418,11 @@ public class Chat {
         save();
     }
 
-    public void edit(int index, String text) throws IOException {
+    public void edit(int index, String text, Setup setup) throws IOException {
         check();
         if (index < 0 || index >= messages.size()) return;
+        Prompts p = new Prompts(setup, character, metadata(), messages, Prompts.NORMAL, new ArrayList<JSONObject>());
+        text = p.stored(text, J.bool(messages.get(index), "is_user", false) ? Regex.USER_INPUT : Regex.AI_OUTPUT, true);
         J.put(messages.get(index), "mes", text);
         mirror(messages.get(index));
         save();

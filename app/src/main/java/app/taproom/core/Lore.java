@@ -87,7 +87,7 @@ public class Lore {
 
     /** recent holds the chat's texts, newest first. */
     public static Lore scan(List<JSONObject> entries, List<String> recent, Setup setup, Macros macros, JSONObject character,
-                            JSONObject persona, String trigger, int chatLength, int maxContext, List<String> alwaysScan) {
+                            JSONObject persona, String trigger, int chatLength, int maxContext, List<String> alwaysScan, Regex regex) {
         Lore lore = new Lore();
         JSONObject w = setup.world;
         int budget = (int) Math.round(J.num(w, "world_info_budget", 25) * maxContext / 100);
@@ -145,6 +145,7 @@ public class Lore {
                 String content = J.str(e, "content");
                 while (content.startsWith("@@")) { int nl = content.indexOf('\n'); content = nl < 0 ? "" : content.substring(nl + 1); }
                 content = macros.fill(content);
+                if (regex != null) content = regex.run(content, Regex.WORLD_INFO, Regex.PROMPT, J.integer(e, "position", 0) == 4 ? J.integer(e, "depth", 4) : Regex.NO_DEPTH);
                 int cost = Tokens.count(content + "\n");
                 if (!free && spent + cost >= budget) { full = true; continue; }
                 spent += cost;

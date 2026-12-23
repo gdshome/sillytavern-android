@@ -26,6 +26,8 @@ import java.util.Locale;
 final class Picker {
     static final class Option {
         final String value, title, detail;
+        /** A colour to show next to the title, or 0. */
+        int color;
 
         Option(String value, String title, String detail) { this.value = value; this.title = title; this.detail = detail; }
     }
@@ -125,6 +127,15 @@ final class Picker {
                 d.setMaxLines(2);
                 d.setEllipsize(TextUtils.TruncateAt.END);
                 words.addView(d);
+            }
+            if (o.color != 0) {
+                View dot = new View(activity);
+                android.graphics.drawable.GradientDrawable d = (android.graphics.drawable.GradientDrawable) Ui.round(activity, o.color, 14);
+                d.setStroke(Ui.dp(activity, 1), 0x66FFFFFF);
+                dot.setBackground(d);
+                LinearLayout.LayoutParams dp = Ui.size(Ui.dp(activity, 28), Ui.dp(activity, 28));
+                dp.rightMargin = Ui.dp(activity, 16);
+                row.addView(dot, dp);
             }
             row.addView(words, Ui.grow(Ui.WRAP));
             if (more != null) {

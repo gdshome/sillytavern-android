@@ -53,6 +53,10 @@ public class StClient {
     }
 
     private volatile String base;
+    /** The address that works everywhere, and a faster one for the home network, which may be empty. */
+    private volatile String main;
+    private final String home;
+    private volatile boolean wifi = true, recheck = true, cloudflare;
     private final String basicAuth;
     private final String accessId, accessSecret;
     private final String handle;
@@ -66,17 +70,85 @@ public class StClient {
 
     /** accessId and accessSecret are a Cloudflare Access service token, for servers behind Cloudflare. */
     public StClient(String address, String basicUser, String basicPassword, String handle, String password, String accessId, String accessSecret) {
+        this(address, "", basicUser, basicPassword, handle, password, accessId, accessSecret);
+    }
+
+    public StClient(String address, String homeAddress, String basicUser, String basicPassword, String handle, String password, String accessId, String accessSecret) {
         this.accessId = bare(accessId);
         this.accessSecret = bare(accessSecret);
         String a = address == null ? "" : address.trim();
         this.base = normalize(!this.accessId.isEmpty() && !a.isEmpty() && !a.contains("://") ? "https://" + a : a);
+        this.main = base;
+        String h = normalize(homeAddress);
+        this.home = h.equals(main) ? "" : h;
         this.basicAuth = basicUser == null || basicUser.isEmpty() ? null
                 : "Basic " + base64((basicUser + ":" + (basicPassword == null ? "" : basicPassword)));
         this.handle = handle == null ? "" : handle.trim();
         this.password = password == null ? "" : password;
     }
 
-    public String base() { return base; }
+    /** The main address, corrected if the server redirected it. */
+    public String base() { return main; }
+
+    public String home() { return home; }
+
+    public boolean behindCloudflare() { return cloudflare; }
+
+    boolean signsIn() { return !handle.isEmpty() && accounts; }
+
+    private volatile boolean accounts;
+
+    /** Tells the client that the phone joined or left a Wi-Fi network, so that it picks the right address again. */
+    public void wifi(boolean on) {
+        if (on || base.equals(home)) recheck = true;
+        wifi = on;
+    }
+
+    /** Looks for SillyTavern at the home address. Sends no password, because another network can use the same numbers. */
+    private boolean atHome() {
+        if (home.isEmpty() || !wifi) return false;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(home + "/csrf-token").openConnection();
+            c.setConnectTimeout(1500);
+            c.setReadTimeout(2500);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("Connection", "close");
+            int code = c.getResponseCode();
+            if (code == 401) return basicAuth != null;
+            return code == 200 && new String(readAll(c.getInputStream()), "UTF-8").contains("\"token\"");
+        } catch (IOException e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** The request never reached a server, so it is safe to send it again. */
+    private static class NotSent extends IOException {
+        NotSent(IOException why) { super(why); }
+    }
+
+    /** Whether to pick an address again before a request. While connecting, that is already happening. */
+    private boolean unsure() { return recheck && !home.isEmpty() && !Thread.holdsLock(this); }
+
+    /** Several requests can notice at the same time. Only the first one has to do the work. */
+    private synchronized void settle() throws IOException { if (recheck) connect(); }
+
+    /** Encodes a path the way JavaScript's encodeURI does. */
+    static String uri(String path) {
+        StringBuilder out = new StringBuilder();
+        try {
+            for (byte b : path.getBytes("UTF-8")) {
+                char c = (char) (b & 255);
+                if (c < 128 && (Character.isLetterOrDigit(c) || ";,/?:@&=+$-_.!~*'()#".indexOf(c) >= 0)) out.append(c);
+                else out.append(String.format(java.util.Locale.ROOT, "%%%02X", b & 255));
+            }
+        } catch (IOException e) { throw new IllegalStateException(e); }
+        return out.toString();
+    }
+
+    private boolean otherWay() { return !home.isEmpty() && !Thread.holdsLock(this); }
 
     /** Cloudflare's page copies a token together with its header name. */
     private static String bare(String s) { return s == null ? "" : s.replaceFirst("(?i)^\\s*cf-access-client-(id|secret)\\s*:", "").trim(); }
@@ -104,10 +176,13 @@ public class StClient {
 
     /** Opens a session, signing in when the server uses accounts. Returns the server's version. */
     public synchronized String connect() throws IOException {
-        cookies.clear();
+        synchronized (cookies) { cookies.clear(); }
         token = "";
+        base = atHome() ? home : main;
         fetchToken();
+        accounts = false;
         if (!signedIn()) {
+            accounts = true;
             if (handle.isEmpty()) throw new StException(StException.NEED_LOGIN, "This server uses accounts. Enter your account name and password.");
             Reply r = send("POST", "/api/users/login", J.of("handle", handle, "password", password).toString(), 20000);
             if (r.code == 429) throw new StException("Too many sign-in attempts. Wait a minute and try again.");
@@ -115,6 +190,7 @@ public class StClient {
             fetchToken();
             if (!signedIn()) throw new StException(StException.NEED_LOGIN, "The server didn't keep the sign-in. Try again.");
         }
+        recheck = false;
         Reply v = send("GET", "/version", null, 20000);
         try { return J.str(new JSONObject(v.text()), "pkgVersion"); } catch (JSONException e) { return ""; }
     }
@@ -131,7 +207,7 @@ public class StClient {
             Reply r = send("GET", "/csrf-token", null, 15000);
             if (r.code >= 300 && r.code < 400 && r.location != null && hop < 3) {
                 int at = r.location.indexOf("/csrf-token");
-                if (at > 0 && r.location.startsWith("https://") && sameHost(r.location, base)) { base = r.location.substring(0, at); continue; }
+                if (at > 0 && base.equals(main) && r.location.startsWith("https://") && sameHost(r.location, base)) { base = r.location.substring(0, at); main = base; continue; }
             }
             if (r.code == 401) throw new StException(StException.NEED_BASIC, "The server asks for its basic-auth name and password.");
             if (r.code == 403 && r.cloudflare) {
@@ -158,10 +234,12 @@ public class StClient {
     private void fromCloudflare(HttpURLConnection c, int code) throws IOException {
         String to = c.getHeaderField("Location");
         if (code >= 300 && code < 400 && to != null && (to.contains("cloudflareaccess.com") || to.contains("/cdn-cgi/access/"))) throw accessRefused();
-        if (c.getHeaderField("CF-Ray") == null) return;
-        if ("challenge".equalsIgnoreCase(c.getHeaderField("cf-mitigated"))) throw new StException("Cloudflare's bot check is stopping the app. In Cloudflare, turn off Bot Fight Mode or add a rule that skips it for this address.");
+        cloudflare = c.getHeaderField("CF-Ray") != null;
+        if (!cloudflare) return;
+        if ("challenge".equalsIgnoreCase(c.getHeaderField("cf-mitigated"))) throw new StException(StException.CLOUDFLARE, "Cloudflare's bot check is stopping the app. In Cloudflare, turn off Bot Fight Mode or add a rule that skips it for this address.");
+        if (code == 524 && c.getURL().getPath().matches(".*(/sd/|image|video).*")) throw new StException("Cloudflare stopped waiting for the picture after about two minutes. Use fewer steps or a smaller size, or connect at home.");
         if (code == 524) throw new StException("Cloudflare stopped waiting because the reply took too long to start. Turn on streaming in SillyTavern, or use a faster model.");
-        if (code == 502 || code == 503 || code == 521 || code == 522 || code == 523 || code == 530) throw new StException("Cloudflare can't reach SillyTavern. Check that SillyTavern and cloudflared are both running on the computer.");
+        if (code == 502 || code == 503 || code == 521 || code == 522 || code == 523 || code == 530) throw new StException(StException.CLOUDFLARE, "Cloudflare can't reach SillyTavern. Check that SillyTavern and cloudflared are both running on the computer.");
     }
 
     private static boolean sameHost(String a, String b) {
@@ -212,10 +290,30 @@ public class StClient {
         return r.body;
     }
 
+    /** Any file that SillyTavern serves, such as user/images/Iris/1.png. */
+    public byte[] file(String path) throws IOException {
+        if (path.contains("://") || path.startsWith("data:") || path.contains("..")) throw new StException("No image");
+        StringBuilder p = new StringBuilder();
+        for (String part : path.split("[?#]")[0].split("/")) if (!part.isEmpty()) p.append('/').append(part.matches("([^%]|%[0-9A-Fa-f]{2})*%[0-9A-Fa-f]{2}([^%]|%[0-9A-Fa-f]{2})*") ? part : URLEncoder.encode(part, "UTF-8").replace("+", "%20"));
+        Reply r = send("GET", p.toString(), null, 60000);
+        if (r.code != 200) throw new StException("No image");
+        return r.body;
+    }
+
+    /** A request that can take minutes and can be stopped. Returns the answer's text. */
+    public String call(String path, JSONObject body, Cancel cancel) throws IOException {
+        final StringBuilder out = new StringBuilder();
+        stream(path, body, cancel, null, out);
+        return out.toString();
+    }
+
     /** Runs a generation and hands each chunk to the sink as it arrives. */
-    public void generate(String path, JSONObject body, Cancel cancel, Sink sink) throws IOException {
+    public void generate(String path, JSONObject body, Cancel cancel, Sink sink) throws IOException { stream(path, body, cancel, sink, null); }
+
+    private void stream(String path, JSONObject body, Cancel cancel, Sink sink, StringBuilder whole) throws IOException {
         String json = body.toString();
         for (int attempt = 0; ; attempt++) {
+            if (attempt == 0 && unsure()) settle();
             HttpURLConnection c = open("POST", path, 0);
             cancel.attach(c);
             try {
@@ -230,6 +328,12 @@ public class StClient {
                 String type = String.valueOf(c.getContentType());
                 InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
                 if (in == null) throw new StException("The model's server answered with error " + code + ".");
+                if (whole != null) {
+                    String t = new String(readAll(in), "UTF-8");
+                    if (code < 400) { whole.append(t); return; }
+                    boolean bare = t.trim().isEmpty() || t.trim().startsWith("<") || t.trim().equals("Internal Server Error") || t.trim().equals("Bad Request");
+                    throw new StException((path.contains("/sd/") || path.contains("image") ? "The picture couldn't be made (error " : "SillyTavern couldn't do this (error ") + code + "). " + (bare ? "Its console on the computer shows the reason." : t.trim().length() > 300 ? t.trim().substring(0, 300) + "…" : t.trim()));
+                }
                 if (code >= 400) throw new StException(Replies.errorText(new String(readAll(in), "UTF-8"), code));
                 if (!type.contains("event-stream") && type.contains("json")) {
                     sink.onData(new String(readAll(in), "UTF-8"), false);
@@ -239,6 +343,7 @@ public class StClient {
                 return;
             } catch (IOException e) {
                 if (cancel.cancelled) return;
+                if (e instanceof NotSent && attempt == 0 && otherWay()) { connect(); continue; }
                 throw explain(e);
             } catch (RuntimeException e) {
                 // Android can throw unchecked errors from a connection that another thread closed.
@@ -291,10 +396,23 @@ public class StClient {
     }
 
     private Reply send(String method, String path, String json, int timeout) throws IOException {
+        if (unsure()) settle();
+        try {
+            return once(method, path, json, timeout);
+        } catch (NotSent e) {
+            // Home and away swapped without Android noticing yet.
+            if (!otherWay()) throw explain(e);
+            connect();
+            try { return once(method, path, json, timeout); } catch (NotSent again) { throw explain(again); }
+        }
+    }
+
+    private Reply once(String method, String path, String json, int timeout) throws IOException {
         HttpURLConnection c = null;
         try {
             c = open(method, path, timeout);
             if (json != null) write(c, json);
+            else try { c.connect(); } catch (IOException e) { throw new NotSent(e); }
             Reply r = new Reply();
             r.code = c.getResponseCode();
             keepCookies(c);
@@ -304,6 +422,8 @@ public class StClient {
             InputStream in = r.code >= 400 ? c.getErrorStream() : c.getInputStream();
             r.body = in == null ? new byte[0] : readAll(in);
             return r;
+        } catch (NotSent e) {
+            throw e;
         } catch (IOException e) {
             throw explain(e);
         } finally {
@@ -322,7 +442,7 @@ public class StClient {
         // Node closes idle connections after seconds. A POST sent into a closed one would fail and can't be repeated safely.
         c.setRequestProperty("Connection", "close");
         if (basicAuth != null) c.setRequestProperty("Authorization", basicAuth);
-        if (!accessId.isEmpty()) {
+        if (!accessId.isEmpty() && base.equals(main)) {
             // The secret must never travel unencrypted.
             if (!base.startsWith("https://")) throw new StException("With Cloudflare Access, the address has to start with https://.");
             c.setRequestProperty("CF-Access-Client-Id", accessId);
@@ -339,7 +459,8 @@ public class StClient {
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type", "application/json");
         c.setFixedLengthStreamingMode(bytes.length);
-        OutputStream out = c.getOutputStream();
+        OutputStream out;
+        try { out = c.getOutputStream(); } catch (IOException e) { throw new NotSent(e); }
         try { out.write(bytes); } finally { out.close(); }
     }
 
@@ -379,19 +500,22 @@ public class StClient {
     }
 
     static IOException explain(IOException e) {
+        if (e instanceof NotSent && e.getCause() instanceof IOException) e = (IOException) e.getCause();
         if (e instanceof StException) return e;
-        if (e instanceof UnknownHostException) return new StException("No server found with that name. Check the address.");
-        if (e instanceof SocketTimeoutException) return new StException("The server didn't answer in time. Check that the phone and the computer are on the same network, and that SillyTavern has listen turned on.");
-        if (e instanceof ConnectException) return new StException("Can't reach the server. Check that SillyTavern is running with listen turned on, and that the address and port are right.");
-        if (e instanceof SSLException) return new StException("The secure connection failed. If the server has a self-signed certificate, use its http:// address on your home network.");
+        if (e instanceof UnknownHostException) return new StException(StException.UNREACHABLE, "No server found with that name. Check the address.");
+        if (e instanceof SocketTimeoutException) return new StException(StException.UNREACHABLE, "The server didn't answer in time. Check that the phone and the computer are on the same network, and that SillyTavern has listen turned on.");
+        if (e instanceof ConnectException) return new StException(StException.UNREACHABLE, "Can't reach the server. Check that SillyTavern is running with listen turned on, and that the address and port are right.");
+        if (e instanceof SSLException) return new StException(StException.UNREACHABLE, "The secure connection failed. If the server has a self-signed certificate, use its http:// address on your home network.");
         String m = e.getMessage();
         return new StException("The connection was lost" + (m == null ? "." : " (" + m + ")."));
     }
 
     static String base64(String s) {
+        try { return base64(s.getBytes("UTF-8")); } catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
+    static String base64(byte[] b) {
         final String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        byte[] b;
-        try { b = s.getBytes("UTF-8"); } catch (IOException e) { throw new IllegalStateException(e); }
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < b.length; i += 3) {
             int n = (b[i] & 255) << 16 | (i + 1 < b.length ? (b[i + 1] & 255) << 8 : 0) | (i + 2 < b.length ? b[i + 2] & 255 : 0);

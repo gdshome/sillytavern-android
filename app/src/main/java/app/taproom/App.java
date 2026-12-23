@@ -3,6 +3,10 @@ package app.taproom;
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -28,12 +32,13 @@ public class App extends Application {
         super.onCreate();
         app = this;
         registerActivityLifecycleCallbacks(new Lock());
+        watchWifi();
         final Thread.UncaughtExceptionHandler next = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override public void uncaughtException(Thread t, Throwable e) {
                 StringWriter w = new StringWriter();
                 e.printStackTrace(new PrintWriter(w));
-                String text = "Taproom 1.4, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
+                String text = "Taproom 1.5, Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + "\n" + w;
                 notes().edit().putString("crash", text.length() > 6000 ? text.substring(0, 6000) : text).commit();
                 if (next != null) next.uncaughtException(t, e);
             }
@@ -51,9 +56,29 @@ public class App extends Application {
     static synchronized StClient client() {
         if (client == null) {
             Vault v = vault();
-            client = new StClient(v.get("address"), v.get("basicUser"), v.secret("basicPassword"), v.get("account"), v.secret("password"), v.get("accessId"), v.secret("accessSecret"));
+            client = new StClient(v.get("address"), v.get("home"), v.get("basicUser"), v.secret("basicPassword"), v.get("account"), v.secret("password"), v.get("accessId"), v.secret("accessSecret"));
         }
         return client;
+    }
+
+    /** The networks that are Wi-Fi. While the phone changes from one to another there can be two. */
+    private static final java.util.Set<Network> WIFI = new java.util.HashSet<Network>();
+
+    private static synchronized void wifi(Network n, boolean on) {
+        if (on) WIFI.add(n); else WIFI.remove(n);
+        if (client != null) client.wifi(!WIFI.isEmpty());
+    }
+
+    private void watchWifi() {
+        try {
+            ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerNetworkCallback(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { wifi(n, true); }
+
+                @Override public void onLost(Network n) { wifi(n, false); }
+            });
+        } catch (RuntimeException ignored) {
+            // The app still finds out when a request fails.
+        }
     }
 
     static synchronized void use(StClient c) {

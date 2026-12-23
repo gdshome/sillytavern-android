@@ -69,7 +69,7 @@ public final class Requests {
             J.put(g, "top_k", topK);
             J.put(g, "use_sysprompt", J.bool(o, "use_sysprompt", false));
             J.put(g, "stop", list(stops, 0));
-            if (!(type.equals(Prompts.CONTINUE) && J.bool(o, "continue_prefill", false))) {
+            if (!type.equals(Prompts.QUIET) && !(type.equals(Prompts.CONTINUE) && J.bool(o, "continue_prefill", false))) {
                 J.put(g, "assistant_prefill", mac.fill(J.str(o, type.equals(Prompts.IMPERSONATE) ? "assistant_impersonation" : "assistant_prefill")));
             }
         } else if (source.equals("openrouter")) {

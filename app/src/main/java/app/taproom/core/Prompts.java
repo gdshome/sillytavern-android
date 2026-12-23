@@ -18,7 +18,7 @@ import java.util.Set;
  * this follows public/script.js, openai.js, instruct-mode.js and power-user.js.
  */
 public class Prompts {
-    public static final String NORMAL = "normal", SWIPE = "swipe", CONTINUE = "continue", IMPERSONATE = "impersonate";
+    public static final String NORMAL = "normal", SWIPE = "swipe", CONTINUE = "continue", IMPERSONATE = "impersonate", QUIET = "quiet";
 
     private static final String[] DEFAULT_ORDER = {"main", "worldInfoBefore", "personaDescription", "charDescription", "charPersonality",
             "scenario", "nsfw", "worldInfoAfter", "dialogueExamples", "chatHistory", "jailbreak"};
@@ -42,6 +42,9 @@ public class Prompts {
     private final List<Inject> injects = new ArrayList<Inject>();
     private final String description, personality, scenario, personaText, examples;
     private final int chatSize;
+    private final Regex regex;
+    /** An instruction for a background request, such as describing a picture. */
+    private String quiet = "";
 
     public Prompts(Setup setup, JSONObject character, JSONObject metadata, List<JSONObject> chat, String type, List<JSONObject> entries) {
         this.setup = setup;
@@ -96,7 +99,16 @@ public class Prompts {
         JSONObject deep = J.obj(J.obj(data, "extensions"), "depth_prompt");
         String charNote = field(J.str(deep, "prompt"));
         macros.values.put("chardepthprompt", charNote);
-        addReasoning();
+        regex = new Regex(setup, character, macros);
+        boolean on = type.equals(CONTINUE);
+        for (int i = 0; i < core.size(); i++) {
+            JSONObject m = core.get(i);
+            int depth = core.size() - i - (on ? 2 : 1);
+            String text = J.str(m, "mes");
+            if (i == 0) text = macros.fill(text);
+            J.put(m, "mes", regex.run(text, J.bool(m, "is_user", false) ? Regex.USER_INPUT : Regex.AI_OUTPUT, Regex.PROMPT, depth));
+        }
+        addReasoning(on);
 
         List<String> recent = new ArrayList<String>();
         boolean names = J.bool(setup.world, "world_info_include_names", true);
@@ -114,7 +126,7 @@ public class Prompts {
             if (!charNote.isEmpty()) scanned.add(charNote);
         }
         if (personaPosition == 4 && !personaText.isEmpty()) scanned.add(personaText);
-        lore = Lore.scan(entries, recent, setup, macros, character, persona, type.equals(NORMAL) ? "normal" : type, chat.size(), budget(), scanned);
+        lore = Lore.scan(entries, recent, setup, macros, character, persona, type.equals(NORMAL) ? "normal" : type, chat.size(), budget(), scanned, regex);
         for (Map.Entry<String, String> o : lore.outlets.entrySet()) macros.values.put("outlet::" + o.getKey().toLowerCase(Locale.ROOT), o.getValue());
 
         if (note != null) {
@@ -131,6 +143,11 @@ public class Prompts {
     }
 
     public Macros macros() { return macros; }
+
+    public Prompts ask(String question) { quiet = macros.fill(question); return this; }
+
+    /** Applies the scripts for text that is stored. */
+    String stored(String text, int placement, boolean edit) { return regex.run(text, placement, edit ? Regex.EDIT : Regex.STORE, Regex.NO_DEPTH); }
 
     public String userName() { return name1; }
 
@@ -171,12 +188,13 @@ public class Prompts {
         return text;
     }
 
-    private void addReasoning() {
+    private void addReasoning(boolean on) {
         JSONObject r = J.obj(power, "reasoning");
         if (!J.bool(r, "add_to_prompts", false)) return;
         int left = J.integer(r, "max_additions", 1);
         for (int i = core.size() - 1; i >= 0 && left > 0; i--) {
             String thought = J.str(J.obj(core.get(i), "extra"), "reasoning");
+            thought = regex.run(thought, Regex.REASONING, Regex.PROMPT, core.size() - i - (on ? 2 : 1));
             if (thought.isEmpty()) continue;
             J.put(core.get(i), "mes", macros.fill(J.str(r, "prefix")) + thought + macros.fill(J.str(r, "suffix")) + macros.fill(J.str(r, "separator")) + J.str(core.get(i), "mes"));
             left--;
@@ -306,6 +324,7 @@ public class Prompts {
             }
         }
         if (type.equals(IMPERSONATE)) tail.add(new Msg("system", macros.fill(J.str(oai, "impersonation_prompt"))).id("impersonate"));
+        if (!quiet.isEmpty()) tail.add(new Msg("system", quiet).id("quietPrompt"));
 
         injectChat(history, absolute, going && !prefill ? 1 : 0);
         Collections.reverse(history);
@@ -582,7 +601,7 @@ public class Prompts {
         if (kept.isEmpty()) kept.add("");
         int end = kept.size() - 1;
         String last = kept.get(end);
-        if (!type.equals(CONTINUE) && (!instruct || wrap) && last.endsWith("\n")) last = last.substring(0, last.length() - 1);
+        if (!type.equals(CONTINUE) && (!instruct || wrap && quiet.isEmpty()) && last.endsWith("\n")) last = last.substring(0, last.length() - 1);
         kept.set(end, lastLine(last, going));
         return collapse((story + shown + chatStart + J.join(kept, "") + cycle).replace("\r", ""));
     }
@@ -596,6 +615,12 @@ public class Prompts {
     private String lastLine(String text, boolean going) {
         JSONObject in = J.obj(power, "instruct");
         boolean me = type.equals(IMPERSONATE);
+        if (!quiet.isEmpty()) {
+            if (!instruct()) return text + "\n" + quiet;
+            String sep = J.bool(in, "wrap", false) ? "\n" : "";
+            return text + format(J.of("name", name1, "mes", quiet, "extra", J.of("type", "narrator")), true, 0, false)
+                    + named(either(J.str(in, "last_system_sequence"), J.str(in, "output_sequence")), in, "System") + sep;
+        }
         if (instruct()) {
             if (going) return text;
             boolean named = J.str(in, "names_behavior").equals("always"), wrap = J.bool(in, "wrap", false);
@@ -727,6 +752,7 @@ public class Prompts {
                 if (text.endsWith(stop.substring(0, j))) { text = text.substring(0, text.length() - j); break; }
             }
         }
+        text = regex.run(text, type.equals(IMPERSONATE) ? Regex.USER_INPUT : Regex.AI_OUTPUT, Regex.STORE, Regex.NO_DEPTH);
         text = collapse(text).replaceAll("[ \\t\\u00A0]+(?=\\n|$)", "");
         String wrong = type.equals(IMPERSONATE) ? (J.bool(power, "allow_name2_display", false) ? "" : name2) : J.bool(power, "allow_name1_display", false) ? "" : name1;
         String right = type.equals(IMPERSONATE) ? name1 : name2;
