@@ -35,6 +35,9 @@ final class Appearance {
         return n.getString("backdrop", n.getBoolean("plain", false) ? PLAIN : CHARACTER);
     }
 
+    /** Whether the row of buttons above the message box is shown. */
+    static boolean quick() { return App.notes().getBoolean("quick", true); }
+
     static boolean plain() { return backdrop().equals(PLAIN); }
 
     static boolean own() { return backdrop().equals(OWN) && photo().exists(); }
@@ -49,11 +52,13 @@ final class Appearance {
         all.add(swatch("theirs", "Their messages", theirs()));
         all.add(swatch("mine", "Your messages", mine()));
         all.add(new Picker.Option("backdrop", "Background", plain() ? "None" : own() ? "Your own picture" : "The character's picture"));
+        all.add(new Picker.Option("quick", quick() ? "Hide the quick buttons" : "Show the quick buttons", "Continue, New version, Write for me and Make a picture, above the message box"));
         if (forget != null) all.add(new Picker.Option("forget", "Remove this chat's own background", "It was set by SillyTavern or by /sd background."));
         new Picker(a, "Appearance", "", false, new Picker.Chosen() {
             @Override public void on(Picker.Option o) {
                 if (o.value.equals("size")) sizes(a, changed);
                 else if (o.value.equals("backdrop")) backdrops(a, changed);
+                else if (o.value.equals("quick")) { App.notes().edit().putBoolean("quick", !quick()).apply(); changed.run(); }
                 else if (o.value.equals("forget")) forget.run();
                 else colours(a, o.value, o.title, changed);
             }

@@ -4,14 +4,18 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.text.InputType;
+import android.text.format.DateUtils;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
 
 import app.taproom.core.Chat;
+import app.taproom.core.J;
 import app.taproom.core.StClient;
 
 /** Renaming and deleting chat files. */
@@ -19,6 +23,13 @@ final class ChatFiles {
     interface Done { /** The new name, or null when the chat was deleted. */ void changed(String name); }
 
     private ChatFiles() { }
+
+    /** A chat file as a line in a list. */
+    static Picker.Option option(android.content.Context a, JSONObject c) {
+        String file = Chat.plainName(J.str(c, "file_name")), last = J.str(c, "mes").replaceAll("[*#`\\s]+", " ").trim();
+        long t = Chat.when(c.opt("last_mes"));
+        return new Picker.Option(file, file, (t > 0 ? DateUtils.formatDateTime(a, t, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL) + " · " : "") + J.integer(c, "chat_items", 0) + " messages · " + last);
+    }
 
     static void menu(final Activity a, final String avatar, final String file, final Done done) {
         final String name = Chat.plainName(file);

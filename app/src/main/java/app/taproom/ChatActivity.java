@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -18,6 +19,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -26,6 +28,7 @@ import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -68,7 +71,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         build();
         Intent i = getIntent();
         String file = state != null ? state.getString("file", "") : i.getStringExtra("file");
-        attach(i.getStringExtra("avatar"), i.getStringExtra("name"), file == null ? "" : file, false);
+        attach(i.getStringExtra("avatar"), i.getStringExtra("name"), file == null ? "" : file, state == null && i.getBooleanExtra("new", false));
         input.setText(App.notes().getString("draft:" + session.avatar, ""));
         input.setSelection(input.length());
     }
@@ -117,7 +120,7 @@ public class ChatActivity extends Activity implements Session.Screen {
 
     private final Runnable restyle = new Runnable() {
         // A new adapter call makes the list build its rows again with the new size and colours.
-        @Override public void run() { list.setAdapter(adapter); backdrop(); toEnd(); }
+        @Override public void run() { list.setAdapter(adapter); backdrop(); toEnd(); quick(); }
     };
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
@@ -216,11 +219,12 @@ public class ChatActivity extends Activity implements Session.Screen {
         list.addFooterView(foot, null, false);
         list.setAdapter(adapter);
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
-            @Override public void onScroll(AbsListView v, int first, int visible, int total) { }
+            @Override public void onScroll(AbsListView v, int first, int visible, int total) { jump(); }
 
             @Override public void onScrollStateChanged(AbsListView v, int state) {
                 if (state == SCROLL_STATE_TOUCH_SCROLL) follow = false;
-                if (state == SCROLL_STATE_IDLE) follow = list.getLastVisiblePosition() >= list.getCount() - 1;
+                if (state == SCROLL_STATE_IDLE) follow = atEnd();
+                jump();
             }
         });
         list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
@@ -229,6 +233,23 @@ public class ChatActivity extends Activity implements Session.Screen {
         body.addView(list, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
         progress = new ProgressBar(this);
         body.addView(progress, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
+        LinearLayout latest = Ui.row(this);
+        latest.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        latest.setMinimumHeight(Ui.dp(this, 48));
+        latest.setMinimumWidth(Ui.dp(this, 48));
+        latest.setBackground(Ui.press(this, Ui.round(this, 0xF22E2A3B, 24), 24));
+        arrived = Ui.text(this, "New message", 14, Ui.TEXT);
+        arrived.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 8), 0);
+        latest.addView(arrived);
+        ImageView arrow = new ImageView(this);
+        arrow.setImageResource(R.drawable.ic_down);
+        latest.addView(arrow);
+        latest.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { follow = true; toEnd(); jump(); } });
+        FrameLayout.LayoutParams jp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM | Gravity.END);
+        jp.setMargins(0, 0, Ui.dp(this, 12), Ui.dp(this, 10));
+        jumper = latest;
+        jumper.setVisibility(View.GONE);
+        body.addView(jumper, jp);
         page.addView(body, new LinearLayout.LayoutParams(Ui.FILL, 0, 1));
 
         LinearLayout box = Ui.row(this);
@@ -245,6 +266,19 @@ public class ChatActivity extends Activity implements Session.Screen {
         box.setVisibility(View.GONE);
         page.addView(box);
 
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), 0);
+        goOn = chip(row, "Continue", new Runnable() { @Override public void run() { follow = true; session.generate(Prompts.CONTINUE); } });
+        other = chip(row, "New version", new Runnable() { @Override public void run() { follow = true; session.retry(); } });
+        chip(row, "Write for me", new Runnable() { @Override public void run() { writeForMe(); } });
+        chip(row, "Make a picture", new Runnable() { @Override public void run() { pictures(); } });
+        chips = row;
+        HorizontalScrollView strip = new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.addView(row);
+        quick = strip;
+        page.addView(strip);
+
         LinearLayout bar = Ui.row(this);
         bar.setGravity(Gravity.BOTTOM);
         bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 10));
@@ -260,6 +294,79 @@ public class ChatActivity extends Activity implements Session.Screen {
         bar.addView(send, sp);
         page.addView(bar);
         setContentView(page);
+    }
+
+    // ---- Quick buttons and the way back to the end ----
+
+    private LinearLayout chips;
+    private View quick, jumper;
+    private TextView goOn, other, arrived;
+    /** How many messages the person has seen by being at the end. */
+    private int seen;
+
+    private TextView chip(LinearLayout to, String label, final Runnable does) {
+        TextView t = Ui.text(this, label, 14, Ui.TEXT);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(Ui.dp(this, 44));
+        t.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        // The button looks slimmer than the area that takes the tap.
+        t.setBackground(Ui.press(this, new InsetDrawable(Ui.round(this, 0xD92E2A3B, 18), 0, Ui.dp(this, 5), 0, Ui.dp(this, 5)), 18));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (session.busy || !session.loaded) return;
+                problemBox.setVisibility(View.GONE);
+                does.run();
+            }
+        });
+        LinearLayout.LayoutParams p = Ui.size(Ui.WRAP, Ui.WRAP);
+        p.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        to.addView(t, p);
+        return t;
+    }
+
+    /** The buttons stay in place while something is being written, so that the chat doesn't jump. */
+    private void quick() {
+        quick.setVisibility(Appearance.quick() && finding == null ? View.VISIBLE : View.GONE);
+        boolean on = session.loaded && !session.busy;
+        chips.setAlpha(on ? 1 : 0.45f);
+        for (int i = 0; i < chips.getChildCount(); i++) chips.getChildAt(i).setEnabled(on);
+        // While something is written the last message is in motion, so the buttons keep what they last offered.
+        if (!on) return;
+        Session.Row r = session.rows.isEmpty() ? null : session.rows.get(session.rows.size() - 1);
+        boolean plain = r != null && !r.hidden && r.pictures.isEmpty() && !r.video;
+        goOn.setVisibility(plain && !r.mine ? View.VISIBLE : View.GONE);
+        boolean answer = session.waiting();
+        other.setText(answer ? "Get a reply" : "New version");
+        other.setVisibility(answer || plain && session.rows.size() > 1 ? View.VISIBLE : View.GONE);
+    }
+
+    private void writeForMe() {
+        // What the model writes goes into the message box, so nothing of the person's may be in it.
+        if (input.length() > 0) { Toast.makeText(this, "Send or clear your message first. This writes into the same box.", Toast.LENGTH_LONG).show(); return; }
+        follow = true;
+        session.generate(Prompts.IMPERSONATE);
+        askToNotify();
+    }
+
+    private boolean atEnd() { return list.getLastVisiblePosition() >= list.getCount() - 1; }
+
+    private boolean jumping;
+
+    /** Waits for a moment, because the list also reports scrolling while it is being laid out. */
+    private void jump() {
+        if (session == null || jumper == null || jumping) return;
+        jumping = true;
+        list.post(new Runnable() { @Override public void run() { jumping = false; showJump(); } });
+    }
+
+    private void showJump() {
+        int n = session.rows.size();
+        boolean away = session.loaded && n > 0 && !follow && !atEnd();
+        if (!away) seen = n;
+        if (seen > n) seen = n;
+        arrived.setVisibility(n > seen && !session.rows.get(n - 1).mine ? View.VISIBLE : View.GONE);
+        jumper.setContentDescription(arrived.getVisibility() == View.VISIBLE ? "New message. Go to the latest." : "Go to the latest message");
+        jumper.setVisibility(away ? View.VISIBLE : View.GONE);
     }
 
     // ---- Search in the chat ----
@@ -279,6 +386,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         findText.requestFocus();
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(findText, 0);
         search();
+        quick();
     }
 
     private void endFind() {
@@ -287,6 +395,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         hit = -1;
         Ui.hideKeyboard(this);
         findBar.setVisibility(View.GONE);
+        quick();
         adapter.notifyDataSetChanged();
     }
 
@@ -385,6 +494,8 @@ public class ChatActivity extends Activity implements Session.Screen {
         adapter.notifyDataSetChanged();
         if (session.loaded && !opened) { opened = true; follow = true; }
         toEnd();
+        quick();
+        jump();
     }
 
     @Override public void typing() {
@@ -417,8 +528,10 @@ public class ChatActivity extends Activity implements Session.Screen {
         m.getMenu().add(Menu.NONE, 6, 3, "Search this chat");
         m.getMenu().add(Menu.NONE, 7, 3, "Model, preset and persona");
         if (!session.parent.isEmpty()) m.getMenu().add(Menu.NONE, 8, 3, "Back to the original chat");
-        m.getMenu().add(Menu.NONE, 3, 3, "Write my message for me");
-        m.getMenu().add(Menu.NONE, 9, 3, "Make a picture");
+        if (!Appearance.quick()) {
+            m.getMenu().add(Menu.NONE, 3, 3, "Write my message for me");
+            m.getMenu().add(Menu.NONE, 9, 3, "Make a picture");
+        }
         m.getMenu().add(Menu.NONE, 5, 4, "Appearance");
         m.getMenu().add(Menu.NONE, 4, 5, "Refresh");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
@@ -435,7 +548,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                     case 2: chats(); break;
                     case 8: attach(session.avatar, session.name, session.parent, false); break;
                     case 9: if (session.loaded) pictures(); break;
-                    case 3: if (session.loaded) session.generate(Prompts.IMPERSONATE); askToNotify(); break;
+                    case 3: if (session.loaded) writeForMe(); break;
                     default: if (session.loaded) session.refresh(); else session.open(false); break;
                 }
                 return true;
@@ -498,10 +611,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                 String failed = "";
                 try {
                     for (JSONObject c : Chat.list(App.client(), s.avatar)) {
-                        String file = Chat.plainName(J.str(c, "file_name")), last = J.str(c, "mes").replaceAll("[*#`\\s]+", " ").trim();
-                        long t = Chat.when(c.opt("last_mes"));
-                        all.add(new Picker.Option(file, file, (t > 0 ? DateUtils.formatDateTime(ChatActivity.this, t, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL) + " · " : "")
-                                + J.integer(c, "chat_items", 0) + " messages · " + last));
+                        all.add(ChatFiles.option(ChatActivity.this, c));
                     }
                 } catch (IOException e) {
                     failed = Ui.message(e);
@@ -578,6 +688,51 @@ public class ChatActivity extends Activity implements Session.Screen {
         int found = -1;
     }
 
+    /** Pulls the last reply aside to see its other versions. */
+    private final class Pull implements View.OnTouchListener {
+        private final Holder h;
+        private float x, y;
+        private boolean pulling;
+
+        Pull(Holder h) { this.h = h; }
+
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            float dx = e.getRawX() - x, dy = e.getRawY() - y;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    x = e.getRawX();
+                    y = e.getRawY();
+                    pulling = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (!pulling) {
+                        if (Math.abs(dx) < Ui.dp(ChatActivity.this, 12) || Math.abs(dx) < Math.abs(dy) * 1.5f || !adapter.pulls(h.position)) return false;
+                        pulling = true;
+                        list.requestDisallowInterceptTouchEvent(true);
+                        // The pull must not count as a tap as well.
+                        MotionEvent c = MotionEvent.obtain(e);
+                        c.setAction(MotionEvent.ACTION_CANCEL);
+                        v.onTouchEvent(c);
+                        c.recycle();
+                    }
+                    v.setTranslationX(adapter.pulls(h.position) && adapter.leads(dx < 0 ? 1 : -1) ? dx * 0.6f : dx * 0.15f);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (!pulling) return false;
+                    pulling = false;
+                    v.animate().translationX(0).setDuration(160).start();
+                    int step = dx < 0 ? 1 : -1;
+                    if (e.getActionMasked() == MotionEvent.ACTION_CANCEL || !adapter.pulls(h.position) || !adapter.leads(step)) return true;
+                    // A new version takes a longer pull, because the model has to write it.
+                    if (Math.abs(dx) >= Ui.dp(ChatActivity.this, adapter.writes(step) ? 110 : 60)) adapter.swipe(step);
+                    return true;
+                default:
+                    return pulling;
+            }
+        }
+    }
+
     private final class Rows extends BaseAdapter {
         /** A new reply gets a row of its own at the end. Other kinds change the last row. */
         private boolean extra() { return session.busy && (session.writing.equals(Session.PICTURE) || session.writing.equals(Prompts.NORMAL)) && !session.rows.isEmpty() && (session.writing.equals(Session.PICTURE) || session.waiting() || !session.liveText.isEmpty() || !session.liveThoughts.isEmpty()); }
@@ -642,11 +797,25 @@ public class ChatActivity extends Activity implements Session.Screen {
             h.swipes.addView(h.right);
             h.bubble.addView(h.swipes);
             h.bubble.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { actions(h.position); } });
+            h.bubble.setOnTouchListener(new Pull(h));
             row.setTag(h);
             return row;
         }
 
-        private void swipe(int step) {
+        /** Whether the message can be pulled: only the last reply has versions. */
+        boolean pulls(int i) {
+            if (session.busy || i != session.rows.size() - 1) return false;
+            Session.Row r = session.rows.get(i);
+            return !r.mine && !r.hidden && r.pictures.isEmpty() && !r.video && (session.rows.size() > 1 || r.swipes > 1);
+        }
+
+        /** Whether there is something to go to on that side. Left of the first version there isn't. */
+        boolean leads(int step) { return step > 0 || session.rows.size() == 1 || session.rows.get(session.rows.size() - 1).swipe > 0; }
+
+        /** Whether this step writes a new version instead of showing one that exists. */
+        boolean writes(int step) { Session.Row r = session.rows.get(session.rows.size() - 1); return step > 0 && session.rows.size() > 1 && r.swipe + 1 >= Math.max(1, r.swipes); }
+
+        void swipe(int step) {
             if (session.busy || session.rows.isEmpty()) return;
             Session.Row r = session.rows.get(session.rows.size() - 1);
             int to = r.swipe + step;

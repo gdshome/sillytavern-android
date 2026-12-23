@@ -20,6 +20,8 @@ Version 1.5 adds:
 
 Version 1.6 adds a page for each character with the backstory, the gallery and a chat button. The gallery is SillyTavern's own (`user/images/<character>`, or the folder chosen there). Pictures can be added from the phone and deleted. Videos in it aren't shown.
 
+Version 1.7 adds favourites (SillyTavern's own mark), sorting, a way back into the last chat on the home screen, chats on the character's page, quick buttons above the message box, a button to the latest message, and pulling the last reply aside to see its other versions.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

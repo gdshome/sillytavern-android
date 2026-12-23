@@ -23,7 +23,6 @@ import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.GridView;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -55,7 +54,7 @@ import app.taproom.core.StClient;
 public class MainActivity extends Activity {
     private static final class Item {
         String avatar, name, line, file = "";
-        long time;
+        long time, added, chatted;
         boolean favourite;
         Set<String> tags = new HashSet<String>();
     }
@@ -66,6 +65,7 @@ public class MainActivity extends Activity {
     /** The person's own SillyTavern tags that are in use, id and name. */
     private final List<String[]> tags = new ArrayList<String[]>();
     private final Items adapter = new Items();
+    private final Cards cards = new Cards();
     private String tag = ALL;
     private boolean showRecent, loading;
     private EditText search;
@@ -73,8 +73,12 @@ public class MainActivity extends Activity {
     private LinearLayout tabs;
     private View noticeBox, tabStrip;
     private ProgressBar progress;
-    private GridView grid;
+    /** The characters as rows of cards, below the way back into the last chat. */
+    private ListView grid;
     private ListView list;
+    private ImageButton order;
+    private View resume;
+    private Holder last;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -92,6 +96,9 @@ public class MainActivity extends Activity {
         ImageButton find = Ui.icon(this, R.drawable.ic_search, "Search", Ui.TEXT);
         find.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (search.getVisibility() == View.VISIBLE) closeSearch(); else openSearch(); } });
         top.addView(find);
+        order = Ui.icon(this, R.drawable.ic_sort, "Sort characters", Ui.TEXT);
+        order.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { order(); } });
+        top.addView(order);
         final ImageButton more = Ui.icon(this, R.drawable.ic_more, "More options", Ui.TEXT);
         more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { menu(more); } });
         top.addView(more);
@@ -121,23 +128,19 @@ public class MainActivity extends Activity {
         AdapterView.OnItemClickListener open = new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> p, View v, int i, long id) {
                 if (i >= shown.size()) return;
-                Item it = shown.get(i);
                 Ui.hideKeyboard(MainActivity.this);
-                if (showRecent) chat(it);
-                else startActivity(new Intent(MainActivity.this, CharacterActivity.class).putExtra("avatar", it.avatar).putExtra("name", it.name));
+                chat(shown.get(i));
             }
         };
-        int gap = Ui.dp(this, 10);
-        grid = new GridView(this);
-        // Two columns on a phone, more on a tablet or sideways.
-        grid.setNumColumns(columns());
-        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        grid.setHorizontalSpacing(gap);
-        grid.setVerticalSpacing(gap);
-        grid.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), side);
+        grid = new ListView(this);
+        grid.setDivider(null);
+        grid.setPadding(Ui.dp(this, 7), Ui.dp(this, 4), Ui.dp(this, 7), side);
         grid.setClipToPadding(false);
         grid.setSelector(android.R.color.transparent);
-        grid.setOnItemClickListener(open);
+        FrameLayout head = new FrameLayout(this);
+        resume = resume();
+        head.addView(resume);
+        grid.addHeaderView(head, null, false);
         body.addView(grid, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
         list = new ListView(this);
         list.setDivider(null);
@@ -185,9 +188,98 @@ public class MainActivity extends Activity {
 
     private void chat(Item it) { startActivity(new Intent(this, ChatActivity.class).putExtra("avatar", it.avatar).putExtra("name", it.name).putExtra("file", it.file)); }
 
+    private void page(Item it) {
+        Ui.hideKeyboard(this);
+        startActivity(new Intent(this, CharacterActivity.class).putExtra("avatar", it.avatar).putExtra("name", it.name));
+    }
+
+    /** The last chat, one tap away. */
+    private View resume() {
+        last = new Holder();
+        LinearLayout r = Ui.row(this);
+        r.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        r.setBackground(Ui.press(this, Ui.round(this, Ui.RAISED, 14), 14));
+        last.image = Ui.picture(this, 52, 52, 26);
+        r.addView(last.image);
+        LinearLayout words = Ui.column(this);
+        words.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+        last.time = Ui.text(this, "", 12, Ui.ACCENT);
+        words.addView(last.time);
+        last.name = Ui.title(this, "", 16);
+        last.name.setSingleLine(true);
+        last.name.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(last.name);
+        last.line = Ui.text(this, "", 13, Ui.MUTED);
+        last.line.setSingleLine(true);
+        last.line.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(last.line);
+        r.addView(words, Ui.grow(Ui.WRAP));
+        ImageView go = new ImageView(this);
+        go.setImageResource(R.drawable.ic_right);
+        go.setColorFilter(Ui.ACCENT);
+        r.addView(go);
+        r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!recent.isEmpty()) chat(recent.get(0)); } });
+        r.setVisibility(View.GONE);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Ui.FILL, Ui.WRAP);
+        p.setMargins(Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 8));
+        r.setLayoutParams(p);
+        return r;
+    }
+
+    private static String ago(long t) { return DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_ALL).toString(); }
+
+    // ---- Order and favourites ----
+
+    private static final String NAME = "name", CHATTED = "chatted", ADDED = "added";
+
+    private static boolean favouritesFirst() { return App.notes().getBoolean("favouritesFirst", true); }
+
+    private void order() {
+        List<Picker.Option> all = new ArrayList<Picker.Option>();
+        all.add(new Picker.Option(NAME, "Name", ""));
+        all.add(new Picker.Option(CHATTED, "Last chat", "The ones you talked to most recently come first"));
+        all.add(new Picker.Option(ADDED, "Newest", "Added or changed most recently"));
+        all.add(new Picker.Option("", favouritesFirst() ? "Stop keeping favourites at the top" : "Keep favourites at the top", ""));
+        new Picker(this, "Sort characters by", App.notes().getString("order", NAME), false, new Picker.Chosen() {
+            @Override public void on(Picker.Option o) {
+                if (o.value.isEmpty()) App.notes().edit().putBoolean("favouritesFirst", !favouritesFirst()).apply(); else App.notes().edit().putString("order", o.value).apply();
+                sort();
+                filter();
+                grid.setSelection(0);
+            }
+        }).show().fill(all, "");
+    }
+
+    private void sort() {
+        final String by = App.notes().getString("order", NAME);
+        final boolean first = favouritesFirst();
+        Collections.sort(characters, new Comparator<Item>() {
+            @Override public int compare(Item a, Item b) {
+                if (first && a.favourite != b.favourite) return a.favourite ? -1 : 1;
+                long x = by.equals(CHATTED) ? a.chatted : by.equals(ADDED) ? a.added : 0, y = by.equals(CHATTED) ? b.chatted : by.equals(ADDED) ? b.added : 0;
+                return x != y ? x < y ? 1 : -1 : a.name.compareToIgnoreCase(b.name);
+            }
+        });
+    }
+
+    /** The card keeps its place until the list is loaded again, so that it doesn't jump away from the finger. */
+    private void favourite(final Item it) {
+        it.favourite = !it.favourite;
+        Favourites.set(it.avatar, it.favourite, new Runnable() {
+            @Override public void run() {
+                if (isDestroyed()) return;
+                for (Item i : characters) if (i.avatar.equals(it.avatar)) i.favourite = !it.favourite;
+                tabs();
+                filter();
+            }
+        });
+        tabs();
+        filter();
+    }
+
     private int columns() { return Math.max(2, getResources().getConfiguration().screenWidthDp / 190); }
 
-    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); if (grid != null) grid.setNumColumns(columns()); }
+    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); cards.notifyDataSetChanged(); }
 
     @Override public void onBackPressed() { if (search != null && search.getVisibility() == View.VISIBLE) closeSearch(); else super.onBackPressed(); }
 
@@ -230,7 +322,8 @@ public class MainActivity extends Activity {
         search.setHint(forRecent ? "Search chats" : "Search characters");
         grid.setVisibility(forRecent ? View.GONE : View.VISIBLE);
         list.setVisibility(forRecent ? View.VISIBLE : View.GONE);
-        grid.setAdapter(forRecent ? null : adapter);
+        grid.setAdapter(forRecent ? null : cards);
+        order.setVisibility(forRecent ? View.GONE : View.VISIBLE);
         list.setAdapter(forRecent ? adapter : null);
         tabs();
         filter();
@@ -287,6 +380,7 @@ public class MainActivity extends Activity {
         loading = true;
         if (visible) { noticeBox.setVisibility(View.GONE); progress.setVisibility(characters.isEmpty() ? View.VISIBLE : View.GONE); }
         final StClient client = App.client();
+        final long asked = System.nanoTime();
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 final List<Item> all = new ArrayList<Item>(), chats = new ArrayList<Item>();
@@ -302,6 +396,8 @@ public class MainActivity extends Activity {
                         i.name = J.str(c, "name");
                         i.line = one(first(J.str(J.obj(c, "data"), "creator_notes"), J.str(c, "creatorcomment"), J.str(c, "description")));
                         i.favourite = J.bool(c, "fav", false);
+                        i.added = (long) J.num(c, "date_added", 0);
+                        i.chatted = (long) J.num(c, "date_last_chat", 0);
                         names.put(i.avatar, i.name);
                         all.add(i);
                     }
@@ -313,9 +409,6 @@ public class MainActivity extends Activity {
                     } catch (IOException ignored) {
                         // The characters are still useful without their tags.
                     }
-                    Collections.sort(all, new Comparator<Item>() {
-                        @Override public int compare(Item a, Item b) { return a.favourite != b.favourite ? a.favourite ? -1 : 1 : a.name.compareToIgnoreCase(b.name); }
-                    });
                     for (JSONObject c : J.objects(client.postArray("/api/chats/recent", J.of("max", 60)))) {
                         String avatar = J.str(c, "avatar");
                         if (!names.containsKey(avatar)) continue;
@@ -327,6 +420,8 @@ public class MainActivity extends Activity {
                         i.time = Chat.when(c.opt("last_mes"));
                         chats.add(i);
                     }
+                    // The server goes by when the file changed, which isn't always when somebody last wrote.
+                    Collections.sort(chats, new Comparator<Item>() { @Override public int compare(Item a, Item b) { return a.time < b.time ? 1 : a.time == b.time ? 0 : -1; } });
                 } catch (IOException e) {
                     problem = Ui.message(e);
                 } catch (RuntimeException e) {
@@ -343,6 +438,8 @@ public class MainActivity extends Activity {
                         if (failed == null) {
                             Images.retry();
                             characters.clear(); characters.addAll(all);
+                            for (Item i : characters) i.favourite = Favourites.now(i.avatar, i.favourite, asked);
+                            sort();
                             recent.clear(); recent.addAll(chats);
                             tags.clear(); tags.addAll(used);
                             tabs();
@@ -379,13 +476,24 @@ public class MainActivity extends Activity {
             if (q.isEmpty() || i.name.toLowerCase(Locale.getDefault()).contains(q) || showRecent && i.line.toLowerCase(Locale.getDefault()).contains(q)) shown.add(i);
         }
         adapter.notifyDataSetChanged();
+        cards.notifyDataSetChanged();
+        boolean back = !showRecent && q.isEmpty() && tag.equals(ALL) && !recent.isEmpty();
+        resume.setVisibility(back ? View.VISIBLE : View.GONE);
+        if (back) {
+            Item it = recent.get(0);
+            last.name.setText(it.name);
+            last.time.setText(it.time > 0 ? "Continue · " + ago(it.time) : "Continue");
+            last.line.setText(it.line);
+            last.line.setVisibility(it.line.isEmpty() ? View.GONE : View.VISIBLE);
+            Images.show(last.image, Images.SMALL, it.avatar);
+        }
         noticeBox.setVisibility(View.GONE);
         if (!shown.isEmpty() || loading) return;
         if (!q.isEmpty()) say("Nothing matches “" + search.getText().toString().trim() + "”.", false);
         else say(showRecent ? "No chats yet. Pick a character to start one." : "No characters on this server yet. Import one in SillyTavern, then refresh.", !showRecent);
     }
 
-    private static final class Holder { ImageView image; TextView name, line, time, star, chat; }
+    private static final class Holder { ImageView image; TextView name, line, time, chat; ImageButton star; }
 
     /** A picture card that is half as tall again as it is wide, like character cards. */
     private static final class Card extends FrameLayout {
@@ -394,27 +502,48 @@ public class MainActivity extends Activity {
         @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w) * 3 / 2, MeasureSpec.EXACTLY)); }
     }
 
-    /** One set of items, drawn as cards in the grid and as rows in the chat list. */
-    private final class Items extends BaseAdapter {
-        @Override public int getCount() { return shown.size(); }
+    /** Rows of cards. A grid view can't have the last chat above it. */
+    private final class Cards extends BaseAdapter {
+        @Override public int getCount() { return (shown.size() + columns() - 1) / columns(); }
 
-        @Override public Object getItem(int i) { return shown.get(i); }
+        @Override public Object getItem(int i) { return i; }
 
         @Override public long getItemId(int i) { return i; }
 
+        @Override public boolean areAllItemsEnabled() { return false; }
+
+        @Override public boolean isEnabled(int i) { return false; }
+
         @Override public View getView(int i, View old, ViewGroup parent) {
-            boolean card = parent == grid;
-            if (old == null || (old instanceof Card) != card) old = card ? card() : row();
-            Holder h = (Holder) old.getTag();
-            Item it = shown.get(i);
+            int n = columns(), gap = Ui.dp(MainActivity.this, 5);
+            LinearLayout row = (LinearLayout) old;
+            if (row == null || row.getChildCount() != n) {
+                row = Ui.row(MainActivity.this);
+                for (int k = 0; k < n; k++) {
+                    LinearLayout.LayoutParams p = Ui.grow(Ui.WRAP);
+                    p.setMargins(gap, gap, gap, gap);
+                    row.addView(card(), p);
+                }
+            }
+            for (int k = 0; k < n; k++) {
+                View v = row.getChildAt(k);
+                int at = i * n + k;
+                v.setVisibility(at < shown.size() ? View.VISIBLE : View.INVISIBLE);
+                if (at < shown.size()) fill((Holder) v.getTag(), shown.get(at));
+            }
+            return row;
+        }
+
+        private void fill(Holder h, final Item it) {
             h.name.setText(it.name);
-            if (h.chat != null) { h.chat.setTag(it); h.chat.setContentDescription("Chat with " + it.name); }
             h.line.setText(it.line);
             h.line.setVisibility(it.line.isEmpty() ? View.GONE : View.VISIBLE);
-            if (h.star != null) h.star.setVisibility(it.favourite ? View.VISIBLE : View.GONE);
-            if (h.time != null) h.time.setText(it.time > 0 ? DateUtils.getRelativeTimeSpanString(it.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_ALL) : "");
-            Images.show(h.image, card ? Images.FULL : Images.SMALL, it.avatar);
-            return old;
+            h.chat.setContentDescription("Chat with " + it.name);
+            h.chat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Ui.hideKeyboard(MainActivity.this); chat(it); } });
+            Favourites.star(h.star, it.name, it.favourite);
+            h.star.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { favourite(it); } });
+            ((View) h.image.getParent()).setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { page(it); } });
+            Images.show(h.image, Images.FULL, it.avatar);
         }
 
         private View card() {
@@ -441,25 +570,41 @@ public class MainActivity extends Activity {
             chat.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             chat.setPadding(Ui.dp(c, 18), Ui.dp(c, 8), Ui.dp(c, 18), Ui.dp(c, 8));
             chat.setBackground(Ui.round(c, 0xFFFFFFFF, 18));
-            // The card opens the character's page. This goes straight to the chat, and must leave the card's own taps alone.
-            f.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            chat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Ui.hideKeyboard(MainActivity.this); chat((Item) v.getTag()); } });
-            chat.setFocusable(false);
+            // The card opens the character's page. This goes straight to the chat.
             h.chat = chat;
             LinearLayout.LayoutParams p = Ui.size(Ui.WRAP, Ui.WRAP);
             p.topMargin = Ui.dp(c, 8);
             p.gravity = Gravity.END;
             words.addView(chat, p);
             f.addView(words, new FrameLayout.LayoutParams(Ui.FILL, Ui.WRAP, Gravity.BOTTOM));
-            h.star = Ui.text(c, "★", 14, Ui.SPEECH);
-            h.star.setContentDescription("Favourite");
-            h.star.setPadding(Ui.dp(c, 8), Ui.dp(c, 3), Ui.dp(c, 8), Ui.dp(c, 3));
-            h.star.setBackground(Ui.round(c, 0xB3121016, 12));
-            FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.END);
-            sp.setMargins(Ui.dp(c, 8), Ui.dp(c, 8), Ui.dp(c, 8), 0);
+            h.star = Ui.icon(c, R.drawable.ic_star_off, "", Ui.TEXT);
+            h.star.setBackground(Ui.press(c, Ui.round(c, 0x99121016, 22), 22));
+            FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.TOP | Gravity.END);
+            sp.setMargins(0, Ui.dp(c, 6), Ui.dp(c, 6), 0);
             f.addView(h.star, sp);
             f.setTag(h);
             return f;
+        }
+    }
+
+    /** The chats as a plain list. */
+    private final class Items extends BaseAdapter {
+        @Override public int getCount() { return shown.size(); }
+
+        @Override public Object getItem(int i) { return shown.get(i); }
+
+        @Override public long getItemId(int i) { return i; }
+
+        @Override public View getView(int i, View old, ViewGroup parent) {
+            if (old == null) old = row();
+            Holder h = (Holder) old.getTag();
+            Item it = shown.get(i);
+            h.name.setText(it.name);
+            h.line.setText(it.line);
+            h.line.setVisibility(it.line.isEmpty() ? View.GONE : View.VISIBLE);
+            h.time.setText(it.time > 0 ? ago(it.time) : "");
+            Images.show(h.image, Images.SMALL, it.avatar);
+            return old;
         }
 
         private View row() {

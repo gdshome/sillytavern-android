@@ -43,6 +43,11 @@ public class Chat {
         return client.postObject("/api/characters/get", J.of("avatar_url", avatar));
     }
 
+    /** Changes only this mark. The rest of the card stays as it is. */
+    public static void favourite(StClient client, String avatar, boolean on) throws IOException {
+        client.call("/api/characters/merge-attributes", J.of("avatar", avatar, "fav", on, "data", J.of("extensions", J.of("fav", on))), new StClient.Cancel());
+    }
+
     /** A character's chats, latest first. */
     public static List<JSONObject> list(StClient client, String avatar) throws IOException {
         List<JSONObject> chats = J.objects(client.postArray("/api/characters/chats", J.of("avatar_url", avatar)));

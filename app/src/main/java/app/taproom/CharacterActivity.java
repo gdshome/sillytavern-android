@@ -46,7 +46,11 @@ public class CharacterActivity extends Activity {
     private Gallery gallery;
     private boolean loading, again, adding, whole;
     private FrameLayout hero;
-    private LinearLayout about;
+    private LinearLayout about, talks;
+    private List<Picker.Option> chats = new ArrayList<Picker.Option>();
+    private ImageButton star;
+    private boolean favourite;
+    private View startNew;
     private TextView heading, note, add, retry;
     private Viewer viewer;
 
@@ -67,6 +71,10 @@ public class CharacterActivity extends Activity {
         about = Ui.column(this);
         about.setPadding(side, Ui.dp(this, 4), side, 0);
         head.addView(about);
+        talks = Ui.column(this);
+        talks.setPadding(side, Ui.dp(this, 12), side, 0);
+        talks.setVisibility(View.GONE);
+        head.addView(talks);
         LinearLayout bar = Ui.row(this);
         bar.setPadding(side, Ui.dp(this, 20), side, Ui.dp(this, 8));
         heading = Ui.title(this, "Gallery", 18);
@@ -102,21 +110,94 @@ public class CharacterActivity extends Activity {
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48));
         bp.setMargins(Ui.dp(this, 8), Ui.dp(this, 8), 0, 0);
         body.addView(back, bp);
+        star = Ui.icon(this, R.drawable.ic_star_off, "", Ui.TEXT);
+        star.setBackground(Ui.press(this, Ui.round(this, 0xB3121016, 24), 24));
+        star.setVisibility(View.GONE);
+        star.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                favourite = !favourite;
+                Favourites.star(star, name, favourite);
+                final boolean wanted = favourite;
+                Favourites.set(avatar, wanted, new Runnable() { @Override public void run() { favourite = !wanted; Favourites.star(star, name, favourite); } });
+            }
+        });
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48), Gravity.TOP | Gravity.END);
+        fp.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 8), 0);
+        body.addView(star, fp);
 
         LinearLayout page = Ui.column(this);
         page.addView(body, new LinearLayout.LayoutParams(Ui.FILL, 0, 1));
         TextView chat = Ui.button(this, "Chat", true);
         chat.setContentDescription("Chat with " + name);
-        chat.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(CharacterActivity.this, ChatActivity.class).putExtra("avatar", avatar).putExtra("name", name).putExtra("file", "")); }
-        });
-        LinearLayout.LayoutParams cp = Ui.size(Ui.FILL, Ui.WRAP);
-        cp.setMargins(side, Ui.dp(this, 10), side, Ui.dp(this, 12));
-        page.addView(chat, cp);
+        chat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chat("", false); } });
+        LinearLayout foot = Ui.row(this);
+        foot.setPadding(side, Ui.dp(this, 10), side, Ui.dp(this, 12));
+        foot.addView(chat, Ui.grow(Ui.WRAP));
+        startNew = Ui.button(this, "New chat", false);
+        startNew.setVisibility(View.GONE);
+        startNew.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chat("", true); } });
+        LinearLayout.LayoutParams np = Ui.size(Ui.WRAP, Ui.WRAP);
+        np.leftMargin = Ui.dp(this, 10);
+        foot.addView(startNew, np);
+        page.addView(foot);
         setContentView(page);
 
         face();
         load();
+    }
+
+    private void chat(String file, boolean fresh) { startActivity(new Intent(this, ChatActivity.class).putExtra("avatar", avatar).putExtra("name", name).putExtra("file", file).putExtra("new", fresh)); }
+
+    // ---- Chats ----
+
+    private static final int FEW = 3;
+
+    /** The latest chats. The others are one tap further. */
+    private void talks() {
+        talks.removeAllViews();
+        talks.setVisibility(chats.isEmpty() ? View.GONE : View.VISIBLE);
+        startNew.setVisibility(chats.isEmpty() ? View.GONE : View.VISIBLE);
+        if (chats.isEmpty()) return;
+        TextView t = Ui.title(this, "Chats", 18);
+        t.setPadding(0, 0, 0, Ui.dp(this, 6));
+        talks.addView(t);
+        for (int i = 0; i < Math.min(FEW, chats.size()); i++) {
+            final Picker.Option o = chats.get(i);
+            LinearLayout row = Ui.column(this);
+            row.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+            row.setBackground(Ui.press(this, Ui.round(this, Ui.RAISED, 12), 12));
+            TextView name = Ui.text(this, o.title, 15, Ui.TEXT), detail = Ui.text(this, o.detail, 13, Ui.MUTED);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            detail.setMaxLines(2);
+            detail.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(name);
+            row.addView(detail);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chat(o.value, false); } });
+            row.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View v) { change(o); return true; } });
+            LinearLayout.LayoutParams p = Ui.size(Ui.FILL, Ui.WRAP);
+            p.bottomMargin = Ui.dp(this, 8);
+            talks.addView(row, p);
+        }
+        if (chats.size() <= FEW) return;
+        TextView all = Ui.text(this, "All " + chats.size() + " chats", 15, Ui.ACCENT);
+        all.setGravity(Gravity.CENTER_VERTICAL);
+        all.setMinHeight(Ui.dp(this, 48));
+        all.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                files = new Picker(CharacterActivity.this, "Chats with " + CharacterActivity.this.name, "-", false, new Picker.Chosen() {
+                    @Override public void on(Picker.Option o) { chat(o.value, false); }
+                }).withMenu(new Picker.Chosen() { @Override public void on(Picker.Option o) { change(o); } }).show();
+                files.fill(chats, "");
+            }
+        });
+        talks.addView(all);
+    }
+
+    private Picker files;
+
+    private void change(Picker.Option o) {
+        ChatFiles.menu(this, avatar, o.value, new ChatFiles.Done() { @Override public void changed(String now) { if (files != null) files.close(); load(); } });
     }
 
     private String shown = "";
@@ -155,8 +236,11 @@ public class CharacterActivity extends Activity {
         retry.setVisibility(View.GONE);
         if (gallery == null) say("Loading…");
         final StClient client = App.client();
+        final long asked = System.nanoTime();
         App.IO.execute(new Runnable() {
             @Override public void run() {
+                final List<Picker.Option> files = new ArrayList<Picker.Option>();
+                boolean liked = false;
                 Gallery g = null;
                 List<String> words = null;
                 String failed = null;
@@ -165,17 +249,27 @@ public class CharacterActivity extends Activity {
                     JSONObject c = Chat.character(client, avatar);
                     if (J.str(c, "name").isEmpty()) throw new StException("This character isn't on the server any more.");
                     Images.note(java.util.Collections.singletonList(c));
+                    liked = J.bool(c, "fav", false);
+                    for (JSONObject f : Chat.list(client, avatar)) files.add(ChatFiles.option(CharacterActivity.this, f));
                     words = Gallery.story(s, c);
                     g = Gallery.open(client, s, c);
                 } catch (IOException e) { failed = Ui.message(e); } catch (RuntimeException e) { failed = "This character couldn't be read (" + e + ")."; }
                 final Gallery got = g;
                 final List<String> told = words;
                 final String problem = failed;
+                final boolean marked = liked;
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
                         loading = false;
                         if (isDestroyed()) return;
                         face();
+                        if (told != null) {
+                            favourite = Favourites.now(avatar, marked, asked);
+                            Favourites.star(star, name, favourite);
+                            star.setVisibility(View.VISIBLE);
+                            chats = files;
+                            talks();
+                        }
                         if (told != null && (story.isEmpty() || !told.equals(story))) { story = told; tell(); }
                         if (got != null) {
                             gallery = got;
