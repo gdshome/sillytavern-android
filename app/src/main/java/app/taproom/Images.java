@@ -75,7 +75,7 @@ final class Images {
         });
     }
 
-    private static File folder() { return new File(App.cache(), "pictures" + App.notes().getInt("pictures", 0)); }
+    static File folder() { return new File(App.cache(), "pictures" + App.notes().getInt("pictures", 0)); }
 
     static void show(final ImageView view, String size, String file) {
         final String key = key(size, file);

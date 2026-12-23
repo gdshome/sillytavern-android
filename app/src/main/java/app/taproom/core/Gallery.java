@@ -30,6 +30,15 @@ public class Gallery {
         return g;
     }
 
+    /** What is needed to show this gallery again without asking the server. */
+    public JSONObject save() { return J.of("wanted", wanted, "folder", folder, "pictures", new JSONArray(pictures)); }
+
+    public static Gallery saved(StClient client, JSONObject o) {
+        Gallery g = new Gallery(client, J.str(o, "wanted"), J.str(o, "folder"));
+        g.pictures.addAll(J.strings(J.arr(o, "pictures")));
+        return g;
+    }
+
     private void load() throws IOException {
         pictures.clear();
         if (folder.isEmpty()) return;

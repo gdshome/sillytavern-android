@@ -26,6 +26,7 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -231,57 +232,70 @@ public class CharacterActivity extends Activity {
         return Ui.dp(this, Math.min(c.screenWidthDp * 1.1f, c.screenHeightDp * 0.55f));
     }
 
+    /** The page as it is on the screen, to see whether a new answer changes anything. */
+    private String known = "";
+
+    private void show(Page p, String text, boolean liked) {
+        favourite = liked;
+        Favourites.star(star, name, favourite);
+        star.setVisibility(View.VISIBLE);
+        add.setVisibility(View.VISIBLE);
+        gallery = p.gallery;
+        pictures = p.gallery.pictures;
+        say(pictures.isEmpty() ? "No pictures yet. Add some, or use “Make a picture” in a chat." : "");
+        // Without a change nothing is drawn again, so the page doesn't move under the finger.
+        if (text.equals(known)) return;
+        known = text;
+        chats = p.chats;
+        talks();
+        if (!p.story.equals(story)) { story = p.story; tell(); }
+        heading.setText(pictures.isEmpty() ? "Gallery" : "Gallery · " + pictures.size());
+        adapter.notifyDataSetChanged();
+    }
+
     private void load() {
         // Something changed while an older answer was on its way, so ask once more afterwards.
         if (loading) { again = true; return; }
         loading = true;
+        final boolean failedBefore = retry.getVisibility() == View.VISIBLE;
         retry.setVisibility(View.GONE);
-        if (gallery == null) say("Loading…");
         final StClient client = App.client();
+        if (gallery == null) {
+            Page old = Page.saved(client, avatar);
+            if (old == null) say("Loading…"); else show(old, old.text(), Favourites.now(avatar, old.favourite, Long.MIN_VALUE));
+        }
         final long asked = System.nanoTime();
+        final File dir = Images.folder();
         App.IO.execute(new Runnable() {
             @Override public void run() {
-                final List<Picker.Option> files = new ArrayList<Picker.Option>();
-                boolean liked = false;
-                Gallery g = null;
-                String words = null;
-                String failed = null;
+                Page p = new Page();
+                String failed = null, written = "";
                 try {
                     Setup s = Setup.load(client, Switcher.choices());
                     JSONObject c = Chat.character(client, avatar);
-                    if (J.str(c, "name").isEmpty()) throw new StException("This character isn't on the server any more.");
+                    if (J.str(c, "name").isEmpty()) { Page.drop(dir, avatar); throw new StException("This character isn't on the server any more."); }
                     Images.note(java.util.Collections.singletonList(c));
-                    liked = J.bool(c, "fav", false);
-                    for (JSONObject f : Chat.list(client, avatar)) files.add(ChatFiles.option(CharacterActivity.this, f));
-                    words = Gallery.story(s, c);
-                    g = Gallery.open(client, s, c);
+                    p.favourite = J.bool(c, "fav", false);
+                    for (JSONObject f : Chat.list(client, avatar)) p.chats.add(ChatFiles.option(CharacterActivity.this, f));
+                    p.story = Gallery.story(s, c);
+                    p.gallery = Gallery.open(client, s, c);
+                    written = p.text();
+                    // After a refresh or a change of server this answer belongs to a folder that is gone.
+                    if (client == App.client() && dir.equals(Images.folder())) Page.keep(dir, avatar, written);
                 } catch (IOException e) { failed = Ui.message(e); } catch (RuntimeException e) { failed = "This character couldn't be read (" + e + ")."; }
-                final Gallery got = g;
-                final String told = words;
-                final String problem = failed;
-                final boolean marked = liked;
+                final Page got = p;
+                final String problem = failed, text = written;
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
                         loading = false;
                         if (isDestroyed()) return;
                         face();
-                        if (told != null) {
-                            favourite = Favourites.now(avatar, marked, asked);
-                            Favourites.star(star, name, favourite);
-                            star.setVisibility(View.VISIBLE);
-                            chats = files;
-                            talks();
-                        }
-                        if (told != null && !told.equals(story)) { story = told; tell(); }
-                        if (got != null) {
-                            gallery = got;
-                            pictures = got.pictures;
-                            add.setVisibility(View.VISIBLE);
-                            heading.setText(pictures.isEmpty() ? "Gallery" : "Gallery · " + pictures.size());
-                            say(pictures.isEmpty() ? "No pictures yet. Add some, or use “Make a picture” in a chat." : "");
-                            adapter.notifyDataSetChanged();
+                        if (problem == null) {
+                            show(got, text, Favourites.now(avatar, got.favourite, asked));
+                            // Pictures that couldn't be fetched without a connection get another try.
+                            if (failedBefore) { Images.retry(); adapter.notifyDataSetChanged(); }
                         } else {
-                            say(problem);
+                            say(gallery == null ? problem : "This is the saved copy of the page. " + problem);
                             retry.setVisibility(View.VISIBLE);
                         }
                         if (again) { again = false; load(); }
