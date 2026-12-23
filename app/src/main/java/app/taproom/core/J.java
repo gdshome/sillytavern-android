@@ -67,6 +67,8 @@ public final class J {
         return o;
     }
 
+    public static java.util.List<String> names(JSONObject o) { return strings(o.names()); }
+
     public static JSONObject copy(JSONObject o) {
         if (o == null) return new JSONObject();
         try { return new JSONObject(o.toString()); } catch (JSONException e) { throw new IllegalStateException(e); }

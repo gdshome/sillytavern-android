@@ -47,6 +47,26 @@ final class Photos {
         } finally { copy.delete(); }
     }
 
+    /** A picture for an avatar, as a file. PNG stays PNG because of its transparency. Null when it can't be read. */
+    static File avatar(Uri from) throws IOException {
+        File copy = copy(from), out = null;
+        if (copy == null) return null;
+        try {
+            byte[] b = new byte[4];
+            FileInputStream in = new FileInputStream(copy);
+            try { if (in.read(b) < 4) return null; } finally { in.close(); }
+            boolean png = b[1] == 'P' && b[2] == 'N' && b[3] == 'G' && copy.length() < 12 << 20;
+            out = File.createTempFile("avatar", png ? ".png" : ".jpg", App.cache());
+            if (png) { pour(new FileInputStream(copy), new FileOutputStream(out)); return out; }
+            FileOutputStream to = new FileOutputStream(out);
+            boolean whole;
+            try { whole = jpeg(copy, to, 1024); } finally { to.close(); }
+            if (whole) return out;
+            out.delete();
+            return null;
+        } finally { copy.delete(); }
+    }
+
     static File copy(Uri from) throws IOException {
         InputStream in = App.context().getContentResolver().openInputStream(from);
         if (in == null) return null;

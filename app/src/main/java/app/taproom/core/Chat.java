@@ -456,6 +456,21 @@ public class Chat {
         try { save(); } catch (IOException e) { messages.removeAll(d.messages); throw e; }
     }
 
+    /** The parts of a card that can be edited: the name in the card, and what the app calls it. */
+    public static final String[] PARTS = {"description", "first_mes", "personality", "scenario", "mes_example"};
+
+    /** Changes some texts of a card. Everything else on it stays as it is. */
+    public static void edit(StClient client, String avatar, JSONObject texts) throws IOException {
+        JSONObject all = J.copy(texts);
+        J.put(all, "data", J.copy(texts));
+        J.put(all, "avatar", avatar);
+        client.call("/api/characters/merge-attributes", all, new StClient.Cancel());
+    }
+
+    public static void avatar(StClient client, String avatar, java.io.File picture, String format) throws IOException {
+        client.upload("/api/characters/edit-avatar", new String[]{"avatar_url", avatar}, "avatar", "avatar." + format, picture);
+    }
+
     /** Adds a character card file. Returns the new character's avatar name. */
     public static String importCard(StClient client, Setup setup, java.io.File card, String format) throws IOException {
         String reply = client.upload("/api/characters/import", new String[]{"file_type", format, "user_name", J.str(setup.persona(new JSONObject()), "name", "User")}, "avatar", "card." + format, card);

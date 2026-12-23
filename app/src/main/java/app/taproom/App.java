@@ -49,7 +49,7 @@ public class App extends Application {
 
     static SharedPreferences notes() { return app.getSharedPreferences("notes", Context.MODE_PRIVATE); }
 
-    static final String VERSION = "1.8";
+    static final String VERSION = "1.9";
 
     static java.io.File cache() { return app.getCacheDir(); }
 

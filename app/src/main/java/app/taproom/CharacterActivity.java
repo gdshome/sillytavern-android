@@ -127,6 +127,12 @@ public class CharacterActivity extends Activity {
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48), Gravity.TOP | Gravity.END);
         fp.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 8), 0);
         body.addView(star, fp);
+        ImageButton edit = Ui.icon(this, R.drawable.ic_edit, "Edit " + name, Ui.TEXT);
+        edit.setBackground(Ui.press(this, Ui.round(this, 0xB3121016, 24), 24));
+        edit.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Characters.edit(CharacterActivity.this, avatar, name); } });
+        FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48), Gravity.TOP | Gravity.END);
+        ep.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 64), 0);
+        body.addView(edit, ep);
 
         LinearLayout page = Ui.column(this);
         page.addView(body, new LinearLayout.LayoutParams(Ui.FILL, 0, 1));

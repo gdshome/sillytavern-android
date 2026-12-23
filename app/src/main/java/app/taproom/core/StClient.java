@@ -313,8 +313,16 @@ public class StClient {
     /** Runs a generation and hands each chunk to the sink as it arrives. */
     public void generate(String path, JSONObject body, Cancel cancel, Sink sink) throws IOException { stream(path, body, cancel, sink, null); }
 
-    private void stream(String path, JSONObject body, Cancel cancel, Sink sink, StringBuilder whole) throws IOException {
-        String json = body.toString();
+    /** Sends text that is JSON already, so that it arrives exactly as it is. */
+    String callText(String path, String json) throws IOException {
+        StringBuilder out = new StringBuilder();
+        stream(path, json, new Cancel(), null, out);
+        return out.toString();
+    }
+
+    private void stream(String path, JSONObject body, Cancel cancel, Sink sink, StringBuilder whole) throws IOException { stream(path, body.toString(), cancel, sink, whole); }
+
+    private void stream(String path, String json, Cancel cancel, Sink sink, StringBuilder whole) throws IOException {
         for (int attempt = 0; ; attempt++) {
             if (attempt == 0 && unsure()) settle();
             HttpURLConnection c = open("POST", path, 0);

@@ -24,6 +24,8 @@ Version 1.7 adds favourites (SillyTavern's own mark), sorting, a way back into t
 
 Version 1.8 adds a settings screen, importing character cards, taking back a deletion, and copies of the lists and the last 40 chats on the phone. The copies show at once and can be read without a connection. They are in the app's private cache, not encrypted, and go when you refresh, change the connection or clear them in the settings.
 
+Version 1.9 edits characters: tags, picture, backstory, first message, personality, scenario and example messages. Tags are part of SillyTavern's settings file. The app reads a fresh copy, replaces only the values `tags` and `tag_map`, and saves it. A SillyTavern page that is open at the same time still has the old tags and can write them back, so reload it.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.
