@@ -305,12 +305,14 @@ public class ChatActivity extends Activity implements Session.Screen {
     private int seen;
 
     private TextView chip(LinearLayout to, String label, final Runnable does) {
-        TextView t = Ui.text(this, label, 14, Ui.TEXT);
+        TextView t = Ui.text(this, label, 15, Ui.TEXT);
+        t.setSingleLine(true);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(Ui.dp(this, 44));
-        t.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        t.setMinHeight(Ui.dp(this, 48));
         // The button looks slimmer than the area that takes the tap.
-        t.setBackground(Ui.press(this, new InsetDrawable(Ui.round(this, 0xD92E2A3B, 18), 0, Ui.dp(this, 5), 0, Ui.dp(this, 5)), 18));
+        t.setBackground(new InsetDrawable(Ui.press(this, Ui.round(this, 0xE62E2A3B, 21), 21), 0, Ui.dp(this, 3), 0, Ui.dp(this, 3)));
+        // This must come after the background, because an inset background replaces the padding with its own.
+        t.setPadding(Ui.dp(this, 18), Ui.dp(this, 11), Ui.dp(this, 18), Ui.dp(this, 11));
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (session.busy || !session.loaded) return;
