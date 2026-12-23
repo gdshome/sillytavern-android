@@ -115,8 +115,18 @@ public class CharacterActivity extends Activity {
         page.addView(chat, cp);
         setContentView(page);
 
-        Images.load(Images.FULL, avatar, new Images.Done() { @Override public void got(Bitmap b) { if (!isDestroyed()) hero.setBackground(new Cover(b)); } });
+        face();
         load();
+    }
+
+    private String shown = "";
+
+    /** Shows the character's picture, again when it was changed on the server. */
+    private void face() {
+        final String version = Images.version(avatar);
+        if (version.equals(shown)) return;
+        shown = version;
+        Images.load(Images.FULL, avatar, new Images.Done() { @Override public void got(Bitmap b) { if (!isDestroyed() && version.equals(shown)) hero.setBackground(new Cover(b)); } });
     }
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putBoolean("whole", whole); }
@@ -154,6 +164,7 @@ public class CharacterActivity extends Activity {
                     Setup s = Setup.load(client, Switcher.choices());
                     JSONObject c = Chat.character(client, avatar);
                     if (J.str(c, "name").isEmpty()) throw new StException("This character isn't on the server any more.");
+                    Images.note(java.util.Collections.singletonList(c));
                     words = Gallery.story(s, c);
                     g = Gallery.open(client, s, c);
                 } catch (IOException e) { failed = Ui.message(e); } catch (RuntimeException e) { failed = "This character couldn't be read (" + e + ")."; }
@@ -164,6 +175,7 @@ public class CharacterActivity extends Activity {
                     @Override public void run() {
                         loading = false;
                         if (isDestroyed()) return;
+                        face();
                         if (told != null && (story.isEmpty() || !told.equals(story))) { story = told; tell(); }
                         if (got != null) {
                             gallery = got;

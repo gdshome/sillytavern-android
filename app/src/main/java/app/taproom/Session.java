@@ -73,6 +73,7 @@ final class Session {
                 fresh = true;
                 setup = Setup.load(client, Switcher.choices());
                 JSONObject character = Chat.character(client, avatar);
+                Images.note(java.util.Collections.singletonList(character));
                 if (J.str(character, "name").isEmpty()) throw new StException("This character isn't on the server any more.");
                 String want = file;
                 if (startNew) want = "";

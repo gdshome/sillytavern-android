@@ -113,7 +113,7 @@ public class ChatActivity extends Activity implements Session.Screen {
 
     /** Counts background changes, so that a picture that loads slowly can't replace a newer choice. */
     private int backdrops;
-    private String behind = "";
+    private String behind = "", faceVersion = "";
 
     private final Runnable restyle = new Runnable() {
         // A new adapter call makes the list build its rows again with the new size and colours.
@@ -130,6 +130,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         getWindow().setBackgroundDrawable(new Cover(null));
         final int turn = ++backdrops;
         behind = s.background;
+        faceVersion = Images.version(s.avatar);
         if (Appearance.plain()) return;
         final Images.Done show = new Images.Done() {
             @Override public void got(Bitmap b) { if (turn == backdrops && !isDestroyed()) getWindow().setBackgroundDrawable(new Cover(b)); }
@@ -376,7 +377,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     @Override public void changed() {
         progress.setVisibility(!session.loaded && session.busy ? View.VISIBLE : View.GONE);
         model.setText(session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.model);
-        if (!behind.equals(session.background)) backdrop();
+        if (!behind.equals(session.background) || !faceVersion.equals(Images.version(session.avatar))) backdrop();
         boolean writing = session.busy && !session.writing.isEmpty();
         send.setImageResource(writing ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(writing ? "Stop" : "Send");

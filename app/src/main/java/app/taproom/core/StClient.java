@@ -269,8 +269,9 @@ public class StClient {
         try { return new JSONTokener(t).nextValue(); } catch (JSONException e) { throw new StException("SillyTavern sent something unreadable for " + path + "."); }
     }
 
-    public byte[] thumbnail(String type, String file) throws IOException {
-        String path = "/thumbnail?type=" + type + "&file=" + URLEncoder.encode(file, "UTF-8").replace("+", "%20");
+    /** version makes the address new when the picture changed, so that nothing on the way answers with an old copy. */
+    public byte[] thumbnail(String type, String file, String version) throws IOException {
+        String path = "/thumbnail?type=" + type + "&file=" + URLEncoder.encode(file, "UTF-8").replace("+", "%20") + "&t=" + version;
         Reply r = send("GET", path, null, 30000);
         if (r.code != 200) throw new StException("No image");
         return r.body;
@@ -284,8 +285,8 @@ public class StClient {
     }
 
     /** The full character picture. Thumbnails are too small to fill a card or a screen. */
-    public byte[] picture(String file) throws IOException {
-        Reply r = send("GET", "/characters/" + URLEncoder.encode(file, "UTF-8").replace("+", "%20"), null, 30000);
+    public byte[] picture(String file, String version) throws IOException {
+        Reply r = send("GET", "/characters/" + URLEncoder.encode(file, "UTF-8").replace("+", "%20") + "?t=" + version, null, 30000);
         if (r.code != 200) throw new StException("No image");
         return r.body;
     }

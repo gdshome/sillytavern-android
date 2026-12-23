@@ -37,6 +37,25 @@ final class Images {
 
     private Images() { }
 
+    /** When each character's file last changed on the server. A new picture always changes it. */
+    private static android.content.SharedPreferences versions() { return App.context().getSharedPreferences("versions", android.content.Context.MODE_PRIVATE); }
+
+    static String version(String avatar) { return versions().getString(avatar, "0"); }
+
+    /** Takes characters as the server describes them. */
+    static void note(List<org.json.JSONObject> characters) {
+        android.content.SharedPreferences.Editor e = versions().edit();
+        for (org.json.JSONObject c : characters) {
+            long t = (long) app.taproom.core.J.num(c, "date_added", 0);
+            if (t > 0) e.putString(app.taproom.core.J.str(c, "avatar"), String.valueOf(t));
+        }
+        e.apply();
+    }
+
+    private static boolean face(String size) { return size.equals(SMALL) || size.equals(FULL); }
+
+    private static String key(String size, String file) { return size + "/" + file + (face(size) ? "@" + version(file) : ""); }
+
     /** Lets pictures that failed before be asked for again. */
     static void retry() { MISSING.clear(); }
 
@@ -59,7 +78,7 @@ final class Images {
     private static File folder() { return new File(App.cache(), "pictures" + App.notes().getInt("pictures", 0)); }
 
     static void show(final ImageView view, String size, String file) {
-        final String key = size + "/" + file;
+        final String key = key(size, file);
         if (key.equals(view.getTag()) && view.getDrawable() != null) return;
         view.setTag(key);
         view.setImageDrawable(null);
@@ -68,7 +87,7 @@ final class Images {
 
     /** Calls back at once when the picture is in memory, later when it has to be fetched, and never when there is none. */
     static void load(final String size, final String file, Done done) {
-        final String key = size + "/" + file;
+        final String key = key(size, file), version = face(size) ? version(file) : "";
         Bitmap ready = CACHE.get(key);
         if (ready != null) { done.got(ready); return; }
         if (file.isEmpty() || MISSING.contains(key)) return;
@@ -81,7 +100,7 @@ final class Images {
         POOL.execute(new Runnable() {
             @Override public void run() {
                 Bitmap b = null;
-                try { b = size.equals(VIEW) ? shrink(client.file(file), 1200) : !size.equals(SMALL) ? full(client, file, size) : shrink(client.thumbnail("avatar", file), 256); } catch (Exception ignored) { } catch (OutOfMemoryError ignored) { }
+                try { b = size.equals(VIEW) ? shrink(client.file(file), 1200) : !size.equals(SMALL) ? full(client, file, size, version) : shrink(client.thumbnail("avatar", file, version), 256); } catch (Exception ignored) { } catch (OutOfMemoryError ignored) { }
                 final Bitmap got = b;
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
@@ -97,15 +116,20 @@ final class Images {
         });
     }
 
-    private static Bitmap full(StClient client, String file, String size) throws Exception {
-        File dir = folder(), saved = new File(dir, Integer.toHexString((client.base() + "|" + file).hashCode()) + "-" + file.length() + (size.equals(TILE) ? "t" : "") + ".jpg");
+    private static Bitmap full(StClient client, String file, String size, String version) throws Exception {
+        File dir = folder();
+        String name = Integer.toHexString((client.base() + "|" + file).hashCode()) + "-" + file.length() + (size.equals(TILE) ? "t" : "") + "@";
+        File saved = new File(dir, name + version + ".jpg");
         if (saved.exists()) {
             Bitmap b = BitmapFactory.decodeFile(saved.getPath());
             if (b != null) return b;
         }
-        Bitmap b = shrink(size.equals(FULL) ? client.picture(file) : client.file(file), size.equals(CHAT) ? 720 : size.equals(TILE) ? 240 : 480);
+        Bitmap b = shrink(size.equals(FULL) ? client.picture(file, version) : client.file(file), size.equals(CHAT) ? 720 : size.equals(TILE) ? 240 : 480);
         if (b == null) return null;
         dir.mkdirs();
+        // The copy of the picture before the change is of no use any more.
+        File[] old = dir.listFiles();
+        if (!version.isEmpty() && old != null) for (File f : old) if (f.getName().startsWith(name)) f.delete();
         File part = new File(dir, saved.getName() + "." + Thread.currentThread().getId());
         FileOutputStream out = new FileOutputStream(part);
         boolean whole;

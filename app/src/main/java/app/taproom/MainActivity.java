@@ -294,7 +294,9 @@ public class MainActivity extends Activity {
                 String problem = null;
                 try {
                     Map<String, String> names = new HashMap<String, String>();
-                    for (JSONObject c : J.objects(client.postArray("/api/characters/all", new JSONObject()))) {
+                    List<JSONObject> cards = J.objects(client.postArray("/api/characters/all", new JSONObject()));
+                    if (client == App.client()) Images.note(cards);
+                    for (JSONObject c : cards) {
                         Item i = new Item();
                         i.avatar = J.str(c, "avatar");
                         i.name = J.str(c, "name");
