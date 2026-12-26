@@ -34,6 +34,7 @@ import java.util.List;
 import app.taproom.core.Chat;
 import app.taproom.core.Gallery;
 import app.taproom.core.J;
+import app.taproom.core.Rewards;
 import app.taproom.core.Setup;
 import app.taproom.core.StClient;
 import app.taproom.core.StException;
@@ -78,6 +79,10 @@ public class CharacterActivity extends Activity {
         talks.setPadding(side, Ui.dp(this, 12), side, 0);
         talks.setVisibility(View.GONE);
         head.addView(talks);
+        prizes = Ui.column(this);
+        prizes.setPadding(side, Ui.dp(this, 12), side, 0);
+        prizes.setVisibility(View.GONE);
+        head.addView(prizes);
         LinearLayout bar = Ui.row(this);
         bar.setPadding(side, Ui.dp(this, 20), side, Ui.dp(this, 8));
         heading = Ui.title(this, "Gallery", 18);
@@ -205,6 +210,79 @@ public class CharacterActivity extends Activity {
 
     private Picker files;
 
+    // ---- Rewards ----
+
+    private static final int PRIZES = 9;
+    private LinearLayout prizes;
+    private boolean everyPrize;
+
+    /** The points and images of the Character Rewards extension. */
+    private void prizes(final Rewards r) {
+        prizes.removeAllViews();
+        prizes.setVisibility(r == null ? View.GONE : View.VISIBLE);
+        if (r == null) return;
+        TextView t = Ui.title(this, "Rewards · " + r.points() + (r.points() == 1 ? " point" : " points"), 18);
+        prizes.addView(t);
+        int open = 0, next = -1;
+        final List<String> shown = new ArrayList<String>();
+        for (Rewards.Image i : r.images) { if (r.open(i)) { open++; shown.add(i.path); } else if (next < 0) next = i.cost; }
+        String line = r.images.isEmpty() ? "No reward images have been added for this character yet." : open + " of " + r.images.size() + " images unlocked." + (next < 0 ? "" : " The next one opens at " + next + " points.");
+        if (r.waiting > 0) line += " SillyTavern adds " + r.waiting + " of these points" + " the next time you open its web page.";
+        TextView d = Ui.text(this, line, 14, Ui.MUTED);
+        d.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 8));
+        prizes.addView(d);
+        int n = Math.max(3, getResources().getConfiguration().screenWidthDp / 130), gap = Ui.dp(this, 3), count = everyPrize ? r.images.size() : Math.min(PRIZES, r.images.size());
+        for (int i = 0, at = 0; i < count; i += n) {
+            LinearLayout row = Ui.row(this);
+            for (int k = i; k < i + n; k++) {
+                LinearLayout.LayoutParams p = Ui.grow(Ui.WRAP);
+                p.setMargins(gap, gap, gap, gap);
+                if (k >= count) { row.addView(new Square(this), p); continue; }
+                Rewards.Image image = r.images.get(k);
+                Square box = new Square(this);
+                box.setBackground(Ui.round(this, Ui.RAISED, 8));
+                box.setClipToOutline(true);
+                if (r.open(image)) {
+                    final int index = at++;
+                    ImageView v = new ImageView(this);
+                    v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    v.setContentDescription("Reward image " + (index + 1));
+                    v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { viewer = new Viewer(CharacterActivity.this, shown, index, "", null); } });
+                    Images.show(v, Images.TILE, image.path);
+                    box.addView(v, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+                } else {
+                    LinearLayout words = Ui.column(this);
+                    words.setGravity(Gravity.CENTER);
+                    ImageView lock = new ImageView(this);
+                    lock.setImageResource(R.drawable.ic_lock);
+                    lock.setColorFilter(Ui.MUTED);
+                    words.addView(lock);
+                    TextView cost = Ui.text(this, image.cost + " points", 13, Ui.TEXT), left = Ui.text(this, image.cost - r.points() + " to go", 12, Ui.MUTED);
+                    cost.setGravity(Gravity.CENTER);
+                    left.setGravity(Gravity.CENTER);
+                    words.addView(cost);
+                    words.addView(left);
+                    box.setContentDescription("Locked image. Opens at " + image.cost + " points.");
+                    box.addView(words, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+                }
+                row.addView(box, p);
+            }
+            prizes.addView(row);
+        }
+        if (r.images.size() <= PRIZES) return;
+        TextView more = Ui.text(this, everyPrize ? "Show fewer" : "Show all " + r.images.size(), 15, Ui.ACCENT);
+        more.setGravity(Gravity.CENTER_VERTICAL);
+        more.setMinHeight(Ui.dp(this, 48));
+        more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { everyPrize = !everyPrize; prizes(r); } });
+        prizes.addView(more);
+    }
+
+    private static final class Square extends FrameLayout {
+        Square(Context c) { super(c); }
+
+        @Override protected void onMeasure(int w, int h) { super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(View.MeasureSpec.getSize(w), View.MeasureSpec.EXACTLY)); }
+    }
+
     private void change(Picker.Option o) {
         ChatFiles.menu(this, avatar, o.value, new ChatFiles.Done() { @Override public void changed(String now) { if (files != null) files.close(); load(); } });
     }
@@ -254,6 +332,7 @@ public class CharacterActivity extends Activity {
         known = text;
         chats = p.chats;
         talks();
+        prizes(p.rewards);
         if (!p.story.equals(story)) { story = p.story; tell(); }
         heading.setText(pictures.isEmpty() ? "Gallery" : "Gallery · " + pictures.size());
         adapter.notifyDataSetChanged();
@@ -285,6 +364,8 @@ public class CharacterActivity extends Activity {
                     for (JSONObject f : Chat.list(client, avatar)) p.chats.add(ChatFiles.option(CharacterActivity.this, f));
                     p.story = Gallery.story(s, c);
                     p.gallery = Gallery.open(client, s, c);
+                    // Points are an extra. The page works without them.
+                    try { p.rewards = Points.now(client, s, c); } catch (IOException ignored) { }
                     written = p.text();
                     // After a refresh or a change of server this answer belongs to a folder that is gone.
                     if (client == App.client() && dir.equals(Images.folder())) Page.keep(dir, avatar, written);

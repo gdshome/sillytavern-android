@@ -88,6 +88,7 @@ final class Session {
                 }
                 latest = startNew || file.isEmpty();
                 chat = want.isEmpty() ? Chat.create(client, character, setup) : Chat.open(client, character, want);
+                Points.look(Session.this, client, setup, character);
             }
         });
     }
@@ -126,6 +127,7 @@ final class Session {
                     boolean changed = chat.refresh();
                     String before = label();
                     setup = s;
+                    Points.look(Session.this, client, setup, chat.character);
                     if (changed || !before.equals(label())) { publish(); shelve(copy(), label()); }
                 } catch (IOException ignored) {
                     fresh = false;
@@ -171,6 +173,7 @@ final class Session {
             @Override public void run() throws IOException {
                 current();
                 chat.say(text, setup);
+                Points.sent(Session.this, client, setup, chat.character, J.str(chat.messages.get(chat.messages.size() - 1), "mes"));
                 publish();
                 accepted();
                 reply(Prompts.NORMAL);
@@ -237,6 +240,9 @@ final class Session {
     }
 
     /** The person's choice in this app, or else what SillyTavern is set to. */
+    /** The points with this character as text, or empty without the Character Rewards extension. */
+    String points = "";
+
     private boolean automatic() { return Memory.on(setup) && App.notes().getBoolean("memoryAuto", Memory.automatic(setup)); }
 
     /** The choice about automatic updates was changed. */

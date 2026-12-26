@@ -10,6 +10,7 @@ import java.util.List;
 
 import app.taproom.core.Gallery;
 import app.taproom.core.J;
+import app.taproom.core.Rewards;
 import app.taproom.core.StClient;
 
 /** What a character's page shows. A copy stays on the phone, so that the page is there at once the next time. */
@@ -18,6 +19,8 @@ final class Page {
     boolean favourite;
     List<Picker.Option> chats = new ArrayList<Picker.Option>();
     Gallery gallery;
+    /** Null without the Character Rewards extension. */
+    Rewards rewards;
 
     /** The copies live with the saved pictures, so Refresh and a change of server remove them too. */
     private static File file(File dir, String avatar) { return new File(dir, "page-" + Shelf.id(avatar) + ".json"); }
@@ -25,7 +28,7 @@ final class Page {
     String text() {
         JSONArray all = new JSONArray();
         for (Picker.Option o : chats) all.put(new JSONArray().put(o.value).put(o.title).put(o.detail));
-        return J.of("story", story, "favourite", favourite, "chats", all, "gallery", gallery.save()).toString();
+        return J.of("story", story, "favourite", favourite, "chats", all, "gallery", gallery.save(), "rewards", rewards == null ? null : rewards.save()).toString();
     }
 
     /** Returns null when there is no usable copy. */
@@ -40,6 +43,7 @@ final class Page {
             JSONArray all = J.arr(o, "chats");
             for (int i = 0; i < all.length(); i++) { JSONArray c = all.getJSONArray(i); p.chats.add(new Picker.Option(c.getString(0), c.getString(1), c.getString(2))); }
             p.gallery = Gallery.saved(client, J.obj(o, "gallery"));
+            p.rewards = Rewards.saved(o.optJSONObject("rewards"));
             return p;
         } catch (JSONException e) { return null; }
     }

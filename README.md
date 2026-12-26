@@ -30,6 +30,8 @@ Version 1.9 edits characters: tags, picture, backstory, first message, personali
 
 Version 2.0 adds the author's note, hiding messages from the model, memory and lorebooks. Memory follows SillyTavern's Summarize extension: summaries are kept in the chat where the extension keeps them, use its prompt and template, and go along with every request. With text completion, summaries always use the extension's default way of building the prompt. Lorebooks can be created, edited, linked to a character or used in every chat, and a card's own lorebook can be set up.
 
+Version 2.1 works with the Character Rewards extension (1.4.0 or later). Messages sent from the app earn points by the extension's own rules. The points show above the chat, and the character's page lists the reward images. The app keeps its count in `user/files/character-rewards-taproom.json` and never changes the extension's total. The extension adds the waiting points when SillyTavern's page opens.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

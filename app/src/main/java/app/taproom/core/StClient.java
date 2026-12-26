@@ -293,6 +293,20 @@ public class StClient {
         return r.body;
     }
 
+    /** A file that may not exist. Returns null only when the server says so, never because of a problem. */
+    byte[] optional(String path) throws IOException {
+        Reply r = send("GET", path + "?t=" + System.currentTimeMillis(), null, 20000);
+        if (r.code == 404) return null;
+        if (r.code != 200) throw new StException("SillyTavern couldn't send a file (error " + r.code + ").");
+        return r.body;
+    }
+
+    org.json.JSONArray getArray(String path) throws IOException {
+        Reply r = send("GET", path, null, 20000);
+        if (r.code != 200) throw new StException("SillyTavern couldn't answer (error " + r.code + ").");
+        try { return new org.json.JSONArray(new String(r.body, "UTF-8")); } catch (JSONException e) { throw new StException("SillyTavern sent something unreadable."); }
+    }
+
     /** Any file that SillyTavern serves, such as user/images/Iris/1.png. */
     public byte[] file(String path) throws IOException {
         if (path.contains("://") || path.startsWith("data:") || path.contains("..")) throw new StException("No image");

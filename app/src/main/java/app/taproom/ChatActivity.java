@@ -502,7 +502,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     @Override public void changed() {
         boolean copy = !session.loaded && !session.rows.isEmpty();
         progress.setVisibility(!session.loaded && session.busy && !copy ? View.VISIBLE : View.GONE);
-        model.setText(copy ? session.busy ? "Updating…" : "Saved copy" : session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.writing.equals(Session.MEMORY) ? "Updating the memory…" : session.model);
+        model.setText(copy ? session.busy ? "Updating…" : "Saved copy" : session.writing.equals(Prompts.IMPERSONATE) ? "Writing your message…" : session.writing.equals(Session.PICTURE) ? "Making a picture…" : session.writing.equals(Session.MEMORY) ? "Updating the memory…" : session.points.isEmpty() ? session.model : session.model.isEmpty() ? session.points : session.points + " · " + session.model);
         if (!behind.equals(session.background) || !faceVersion.equals(Images.version(session.avatar))) backdrop();
         boolean writing = session.busy && !session.writing.isEmpty();
         send.setImageResource(writing ? R.drawable.ic_stop : R.drawable.ic_send);
