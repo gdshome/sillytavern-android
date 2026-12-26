@@ -1,0 +1,41 @@
+# Releases
+
+To install one on a phone, tap its APK and then the download button. Newer versions install over older ones and keep the settings. To go back to an older version, uninstall Taproom first, which removes its settings from the phone.
+
+| Version | Date | What changed | Source |
+|---|---|---|---|
+| [2.0](Taproom-2.0.apk) | 23 Dec 2026 | Author's Note, hiding messages, memory and lorebooks | [Code](https://github.com/gdshome/sillytavern-android/tree/d478d7c7812a82fabfc33f50293faf205ca914bc) |
+| [1.9](Taproom-1.9.apk) | 23 Dec 2026 | Edit characters and tags | [Code](https://github.com/gdshome/sillytavern-android/tree/bfaa84f2e6b7f0290ba0741345e96eb36df4d8d2) |
+| [1.8](Taproom-1.8.apk) | 23 Dec 2026 | Saved lists and chats, settings screen, undo delete, character import | [Code](https://github.com/gdshome/sillytavern-android/tree/00050ca51aa1909685af57f6e2d1fa95abc7618d) |
+| [1.7.3](Taproom-1.7.3.apk) | 23 Dec 2026 | Character pages open from a saved copy | [Code](https://github.com/gdshome/sillytavern-android/tree/3e5121abc09c98ff839beca95f94758e1caa0962) |
+| [1.7.2](Taproom-1.7.2.apk) | 23 Dec 2026 | Character pages show only the backstory | [Code](https://github.com/gdshome/sillytavern-android/tree/45d728e898fd028b8e329f1402bfebd615781653) |
+| [1.7.1](Taproom-1.7.1.apk) | 23 Dec 2026 | Fix: size and spacing of the quick buttons | [Code](https://github.com/gdshome/sillytavern-android/tree/5511bf0411211c63af761e608d3ed6d37a179825) |
+| [1.7](Taproom-1.7.apk) | 23 Dec 2026 | Favourites, sorting, quick buttons, swiping between replies, chats on character pages | [Code](https://github.com/gdshome/sillytavern-android/tree/81d6086f18b94bd8b7b8332b4bad31fc68aebddf) |
+| [1.6.1](Taproom-1.6.1.apk) | 23 Dec 2026 | Fix: changed avatars update | [Code](https://github.com/gdshome/sillytavern-android/tree/f53db4a8bb72b0f65fa2da5d3905bb057680a5db) |
+| [1.6](Taproom-1.6.apk) | 23 Dec 2026 | Character pages with a gallery | [Code](https://github.com/gdshome/sillytavern-android/tree/b4f264f1b35cab9af227f9cb6289d62135d5750f) |
+| [1.5](Taproom-1.5.apk) | 23 Dec 2026 | Pictures with /sd, regex scripts, home and away addresses, connection test, appearance | [Code](https://github.com/gdshome/sillytavern-android/tree/4219646540e684c1517f45bf70c18fbda12a5776) |
+| [1.4](Taproom-1.4.apk) | 22 Dec 2026 | Cloudflare Access | [Code](https://github.com/gdshome/sillytavern-android/tree/4ae36c9a4c625fededf2fc48e7860eda6f67da08) |
+| [1.3](Taproom-1.3.apk) | 22 Dec 2026 | App lock | [Code](https://github.com/gdshome/sillytavern-android/tree/ede34fcd40499f8d2bbf94ad0aefb17000220263) |
+| [1.2](Taproom-1.2.apk) | 22 Dec 2026 | Replies in the background, switching model, preset and persona, and more chat tools | [Code](https://github.com/gdshome/sillytavern-android/tree/64428643f4fb9080deb0d55f173ee3ea58eeeea3) |
+| [1.1](Taproom-1.1.apk) | 22 Dec 2026 | New look with a character card grid | [Code](https://github.com/gdshome/sillytavern-android/tree/20fee10c736d02300e4eab7f66f63bdf4d9fb74f) |
+| [1.0](Taproom-1.0.apk) | 22 Dec 2026 | First version: characters, chats and streaming replies through SillyTavern's API | [Code](https://github.com/gdshome/sillytavern-android/tree/d39fc73939d0ecc1c0f41b875ac72a92414edc50) |
+
+## Checksums (SHA-256)
+
+```
+513f63992fe998ecf68f22ad517f3f752f583f5d97ceb0a15294e99f55b8b35d  Taproom-2.0.apk
+0eb7ef94b57105dff4e5713bc619fa52764e63d28b4acd155b9e18900539e6ae  Taproom-1.9.apk
+b77b7feeebd0dd576561ee05b27867c8b787ecbca65527e813c7b611a015b8cc  Taproom-1.8.apk
+6855ea2d885cca3a0fbc0294315a1725f30a8092b70bfdbf3c18090f0055ba74  Taproom-1.7.3.apk
+e316712d193b999c85ad69245f06de472a543ebf1bcc45a7ba824327ae271192  Taproom-1.7.2.apk
+a625179c2ca0f44db5694a790427703900a27b81095ecc83681bd39b68453e10  Taproom-1.7.1.apk
+cacad259b804f957085d57ab5d546c4bc1d1df5c21a17b52470a61ed5f37a0f2  Taproom-1.7.apk
+3b40f9ea0204ddbe8858247b4999c94269ff8d408a1f8bfd2d45e254032dd207  Taproom-1.6.1.apk
+a07624cde20f4a7c8fe6ce7778374d1ebbf3f1f3fe25cfd343aa49b384f60e2e  Taproom-1.6.apk
+0b5414f202e4f37e60e66ea7bf9c0e3bcc816757414be0c2b64b3e029f1bad43  Taproom-1.5.apk
+665c67848b890f159d966637724860979aef09a02c358a6ae9fa0e4bd2cbbd8d  Taproom-1.4.apk
+a4371c4e0d835791b21c63f5bd5c34af2ea8559cd1527679908859af03d13394  Taproom-1.3.apk
+09e30b5051122a15dece79afe78def14b8027ada4ff1ec4c66dcb14852839482  Taproom-1.2.apk
+4dcddd5e1a743e9f74231102a83e1c8be66b8d64a8789aa478e914a65692cae4  Taproom-1.1.apk
+ad1107a77a5f8b36c15f6c1d879ec78c1b3ad2ae92329f6c2ee165755497fe78  Taproom-1.0.apk
+```

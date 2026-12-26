@@ -1,5 +1,7 @@
 # Taproom
 
+[Download the latest version or an older one](releases/README.md)
+
 An unofficial native Android client for SillyTavern. It uses the server's own HTTP endpoints and has no WebView.
 
 Version 1.1 has a dark violet look with picture cards, and shows the character behind the chat. The card tabs are your own SillyTavern tags and favourites.
