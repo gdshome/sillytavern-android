@@ -4,6 +4,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 
 | Version | Date | What changed | Source |
 |---|---|---|---|
+| [2.1](Taproom-2.1.apk) | 26 Dec 2026 | Points and images of the Character Rewards extension | [Code](https://github.com/gdshome/sillytavern-android/tree/1376a226484752f09dc1f258fa19dc60ab4306e1) |
 | [2.0](Taproom-2.0.apk) | 23 Dec 2026 | Author's Note, hiding messages, memory and lorebooks | [Code](https://github.com/gdshome/sillytavern-android/tree/d478d7c7812a82fabfc33f50293faf205ca914bc) |
 | [1.9](Taproom-1.9.apk) | 23 Dec 2026 | Edit characters and tags | [Code](https://github.com/gdshome/sillytavern-android/tree/bfaa84f2e6b7f0290ba0741345e96eb36df4d8d2) |
 | [1.8](Taproom-1.8.apk) | 23 Dec 2026 | Saved lists and chats, settings screen, undo delete, character import | [Code](https://github.com/gdshome/sillytavern-android/tree/00050ca51aa1909685af57f6e2d1fa95abc7618d) |
@@ -23,6 +24,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 ## Checksums (SHA-256)
 
 ```
+73efb13579392e013a706704bb26bca83bdd6a827335029a324ae9db1cfc9a74  Taproom-2.1.apk
 513f63992fe998ecf68f22ad517f3f752f583f5d97ceb0a15294e99f55b8b35d  Taproom-2.0.apk
 0eb7ef94b57105dff4e5713bc619fa52764e63d28b4acd155b9e18900539e6ae  Taproom-1.9.apk
 b77b7feeebd0dd576561ee05b27867c8b787ecbca65527e813c7b611a015b8cc  Taproom-1.8.apk
