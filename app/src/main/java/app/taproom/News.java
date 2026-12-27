@@ -23,6 +23,9 @@ final class News {
 
     static void update(Collection<String> before, Collection<String> all, Collection<String> chatted) { now().update(before, all, chatted); save(); }
 
+    /** Returns the characters that have had the tag "New" for a week. */
+    static java.util.List<String> tagged(Collection<String> have) { java.util.List<String> due = now().tagged(have, System.currentTimeMillis()); save(); return due; }
+
     static void seen(String avatar) { if (avatar != null && now().seen(avatar)) save(); }
 
     static void allSeen() { now().allSeen(); save(); }

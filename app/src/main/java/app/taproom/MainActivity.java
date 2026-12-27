@@ -54,18 +54,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import app.taproom.core.Arrivals;
 import app.taproom.core.Chat;
 import app.taproom.core.J;
 import app.taproom.core.Setup;
 import app.taproom.core.StClient;
 import app.taproom.core.StException;
+import app.taproom.core.Tags;
 
 /** The character list and the recent chats. */
 public class MainActivity extends Activity {
     private static final class Item {
         String avatar, name, line, file = "";
         long time, added, chatted;
-        boolean favourite;
+        boolean favourite, tagged;
         Set<String> tags = new HashSet<String>();
     }
 
@@ -243,7 +245,11 @@ public class MainActivity extends Activity {
         for (Item i : characters) i.favourite = Favourites.now(i.avatar, i.favourite, asked);
         sort();
         recent.clear(); recent.addAll(chats);
-        tags.clear(); tags.addAll(used);
+        Set<String> ids = newTags(used);
+        for (Item i : characters) i.tagged = !Collections.disjoint(i.tags, ids);
+        tags.clear();
+        // The tab for new characters shows the tag "New" too.
+        for (String[] t : used) if (!ids.contains(t[0])) tags.add(t);
         tabs();
         filter();
     }
@@ -473,7 +479,7 @@ public class MainActivity extends Activity {
         List<String[]> all = new ArrayList<String[]>();
         all.add(new String[]{ALL, "All"});
         int fresh = 0;
-        for (Item i : characters) if (News.is(i.avatar)) fresh++;
+        for (Item i : characters) if (fresh(i)) fresh++;
         if (fresh > 0) all.add(new String[]{NEW, "New (" + fresh + ")"});
         for (Item i : characters) if (i.favourite) { all.add(new String[]{FAVOURITES, "Favourites"}); break; }
         all.addAll(tags);
@@ -527,6 +533,7 @@ public class MainActivity extends Activity {
                 final List<Item> all = new ArrayList<Item>(), chats = new ArrayList<Item>();
                 final List<String[]> used = new ArrayList<String[]>();
                 String problem = null;
+                boolean read = false;
                 try {
                     Map<String, String> names = new HashMap<String, String>();
                     List<JSONObject> cards = J.objects(client.postArray("/api/characters/all", new JSONObject()));
@@ -547,6 +554,7 @@ public class MainActivity extends Activity {
                         Set<String> inUse = new HashSet<String>();
                         for (Item i : all) { i.tags.addAll(J.strings(J.arr(map, i.avatar))); inUse.addAll(i.tags); }
                         for (JSONObject t : J.objects(J.arr(root, "tags"))) if (inUse.contains(J.str(t, "id"))) used.add(new String[]{J.str(t, "id"), J.str(t, "name")});
+                        read = true;
                     } catch (IOException ignored) {
                         // The characters are still useful without their tags.
                     }
@@ -574,6 +582,7 @@ public class MainActivity extends Activity {
                     problem = "The list couldn't be read (" + e + ").";
                 }
                 final String failed = problem;
+                final boolean tagsRead = read;
                 App.MAIN.post(new Runnable() {
                     @Override public void run() {
                         loading = false;
@@ -584,6 +593,7 @@ public class MainActivity extends Activity {
                         if (failed == null) {
                             Images.retry();
                             news(all);
+                            if (tagsRead) expire(client, all, used);
                             take(all, chats, used, asked);
                         } else if (visible || characters.isEmpty()) {
                             if (!characters.isEmpty()) Toast.makeText(MainActivity.this, "These are the lists saved on this phone. " + failed, Toast.LENGTH_LONG).show();
@@ -604,6 +614,34 @@ public class MainActivity extends Activity {
         News.update(before, now, chatted);
     }
 
+    private static Set<String> newTags(List<String[]> tags) {
+        Set<String> ids = new HashSet<String>();
+        for (String[] t : tags) if (Arrivals.isTag(t[1])) ids.add(t[0]);
+        return ids;
+    }
+
+    private boolean fresh(Item i) { return i.tagged || News.is(i.avatar); }
+
+    private static boolean expiring;
+
+    /** Takes the tag "New" away from characters that have had it for a week. If that fails, the next look tries again. */
+    private void expire(final StClient client, List<Item> all, List<String[]> used) {
+        Set<String> ids = newTags(used);
+        List<String> have = new ArrayList<String>();
+        for (Item i : all) if (!Collections.disjoint(i.tags, ids)) have.add(i.avatar);
+        final List<String> due = News.tagged(have);
+        if (due.isEmpty()) return;
+        for (Item i : all) if (due.contains(i.avatar)) i.tags.removeAll(ids);
+        if (expiring) return;
+        expiring = true;
+        App.IO.execute(new Runnable() {
+            @Override public void run() {
+                try { Tags.remove(client, Arrivals.TAG, due); } catch (IOException ignored) { } catch (RuntimeException ignored) { }
+                App.MAIN.post(new Runnable() { @Override public void run() { expiring = false; } });
+            }
+        });
+    }
+
     private static String first(String... s) { for (String x : s) if (!x.trim().isEmpty()) return x; return ""; }
 
     /** Makes a plain single line for the list. */
@@ -622,7 +660,7 @@ public class MainActivity extends Activity {
         String q = search.getText().toString().trim().toLowerCase(Locale.getDefault());
         shown.clear();
         for (Item i : showRecent ? recent : characters) {
-            if (!showRecent && !tag.equals(ALL) && !(tag.equals(FAVOURITES) ? i.favourite : tag.equals(NEW) ? News.is(i.avatar) : i.tags.contains(tag))) continue;
+            if (!showRecent && !tag.equals(ALL) && !(tag.equals(FAVOURITES) ? i.favourite : tag.equals(NEW) ? fresh(i) : i.tags.contains(tag))) continue;
             if (q.isEmpty() || i.name.toLowerCase(Locale.getDefault()).contains(q) || showRecent && i.line.toLowerCase(Locale.getDefault()).contains(q)) shown.add(i);
         }
         adapter.notifyDataSetChanged();
@@ -690,7 +728,7 @@ public class MainActivity extends Activity {
             h.line.setVisibility(it.line.isEmpty() ? View.GONE : View.VISIBLE);
             h.chat.setContentDescription("Chat with " + it.name);
             h.chat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Ui.hideKeyboard(MainActivity.this); chat(it); } });
-            boolean fresh = News.is(it.avatar);
+            boolean fresh = fresh(it);
             h.fresh.setVisibility(fresh ? View.VISIBLE : View.GONE);
             h.ring.setVisibility(fresh ? View.VISIBLE : View.GONE);
             Favourites.star(h.star, it.name, it.favourite);
