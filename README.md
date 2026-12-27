@@ -34,6 +34,8 @@ Version 2.1 works with the Character Rewards extension (1.4.0 or later). Message
 
 Version 2.3 works with the server plugin of Character Rewards 2. The server then counts the points of every account and keeps images locked until they are earned. The app reports each message to it, and keeps reports that couldn't be sent for later. Without the plugin the app works as in version 2.2.
 
+In version 2.4 the character's picture and name at the top of a chat open the character's page.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

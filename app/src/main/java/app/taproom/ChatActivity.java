@@ -59,6 +59,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     private ListView list;
     private EditText input;
     private ImageButton send;
+    private ImageView face;
     private TextView title, model, problem;
     private View problemBox;
     private ProgressBar progress;
@@ -108,6 +109,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         problemBox.setVisibility(View.GONE);
         undoBox.setVisibility(View.GONE);
         title.setText(name);
+        title.setContentDescription(name + ". Open their page.");
         if (finding != null) endFind();
         backdrop();
         if (!s.loaded && !s.busy) s.open(startNew);
@@ -135,6 +137,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         final int turn = ++backdrops;
         behind = s.background;
         faceVersion = Images.version(s.avatar);
+        Images.show(face, Images.SMALL, s.avatar);
         if (Appearance.plain()) return;
         final Images.Done show = new Images.Done() {
             @Override public void got(Bitmap b) { if (turn == backdrops && !isDestroyed()) getWindow().setBackgroundDrawable(new Cover(b)); }
@@ -161,8 +164,19 @@ public class ChatActivity extends Activity implements Session.Screen {
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back", Ui.TEXT);
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finish(); } });
         top.addView(back);
+        View.OnClickListener person = new View.OnClickListener() { @Override public void onClick(View v) { person(); } };
+        face = new ImageView(this);
+        face.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        face.setBackground(Ui.round(this, Ui.RAISED, 20));
+        face.setClipToOutline(true);
+        // The name beside it does the same and is read aloud.
+        face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        face.setOnClickListener(person);
+        LinearLayout.LayoutParams fp = Ui.size(Ui.dp(this, 40), Ui.dp(this, 40));
+        fp.gravity = Gravity.CENTER_VERTICAL;
+        fp.rightMargin = Ui.dp(this, 6);
+        top.addView(face, fp);
         LinearLayout words = Ui.column(this);
-        words.setPadding(Ui.dp(this, 4), 0, 0, 0);
         title = Ui.title(this, "", 18);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -172,10 +186,17 @@ public class ChatActivity extends Activity implements Session.Screen {
         model.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         words.addView(title);
         words.addView(model);
-        words.setBackground(Ui.press(this, null, 12));
-        words.setMinimumHeight(Ui.dp(this, 48));
-        words.setGravity(Gravity.CENTER_VERTICAL);
-        words.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setup(); } });
+        // The name opens the character's page, the line below it the model.
+        title.setBackground(Ui.press(this, null, 8));
+        title.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        title.setMinHeight(Ui.dp(this, 30));
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setOnClickListener(person);
+        model.setBackground(Ui.press(this, null, 8));
+        model.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        model.setMinHeight(Ui.dp(this, 24));
+        model.setGravity(Gravity.CENTER_VERTICAL);
+        model.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setup(); } });
         top.addView(words, Ui.grow(Ui.WRAP));
         final ImageButton more = Ui.icon(this, R.drawable.ic_more, "Chat options", Ui.TEXT);
         more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { menu(more); } });
@@ -465,6 +486,12 @@ public class ChatActivity extends Activity implements Session.Screen {
         requestPermissions(new String[]{p}, 1);
     }
 
+    /** Goes back to the character's page. A page below this chat is replaced, so that it is up to date and Back leads to the list. */
+    private void person() {
+        startActivity(new Intent(this, CharacterActivity.class).putExtra("avatar", session.avatar).putExtra("name", session.name).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        finish();
+    }
+
     private void setup() {
         Switcher.open(this, session.locked, new Runnable() { @Override public void run() { session.refresh(); } });
     }
@@ -559,6 +586,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(Menu.NONE, 1, 1, "New chat");
         m.getMenu().add(Menu.NONE, 2, 2, "All chats");
+        m.getMenu().add(Menu.NONE, 12, 2, "Character page");
         m.getMenu().add(Menu.NONE, 6, 3, "Search this chat");
         m.getMenu().add(Menu.NONE, 10, 3, "Author's Note");
         m.getMenu().add(Menu.NONE, 11, 3, "Memory");
@@ -578,6 +606,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                 }
                 if (i.getItemId() == 6) { if (!session.rows.isEmpty()) startFind(); return true; }
                 if (i.getItemId() == 7) { setup(); return true; }
+                if (i.getItemId() == 12) { person(); return true; }
                 if (session.busy) { Toast.makeText(ChatActivity.this, "Wait for the reply, or stop it first.", Toast.LENGTH_SHORT).show(); return true; }
                 switch (i.getItemId()) {
                     case 1: attach(session.avatar, session.name, "", true); break;
