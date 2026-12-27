@@ -36,6 +36,8 @@ Version 2.3 works with the server plugin of Character Rewards 2. The server then
 
 In version 2.4 the character's picture and name at the top of a chat open the character's page.
 
+Version 2.5 marks characters that were added since the last look. The mark goes away when the character is opened or has a chat. It is kept on the phone, for each server and account.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

@@ -109,6 +109,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         problemBox.setVisibility(View.GONE);
         undoBox.setVisibility(View.GONE);
         title.setText(name);
+        News.seen(avatar);
         title.setContentDescription(name + ". Open their page.");
         if (finding != null) endFind();
         backdrop();

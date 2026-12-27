@@ -69,6 +69,7 @@ public class CharacterActivity extends Activity {
         super.onCreate(state);
         avatar = getIntent().getStringExtra("avatar");
         name = getIntent().getStringExtra("name");
+        News.seen(avatar);
         whole = state != null && state.getBoolean("whole");
         int side = Ui.dp(this, 20);
 

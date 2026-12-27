@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         Set<String> tags = new HashSet<String>();
     }
 
-    private static final String ALL = "", FAVOURITES = "*";
+    private static final String ALL = "", FAVOURITES = "*", NEW = "+";
 
     private final List<Item> characters = new ArrayList<Item>(), recent = new ArrayList<Item>(), shown = new ArrayList<Item>();
     /** The person's own SillyTavern tags that are in use, id and name. */
@@ -435,7 +435,7 @@ public class MainActivity extends Activity {
         if (list != null && i.getBooleanExtra("reload", false)) { characters.clear(); recent.clear(); load(true); }
     }
 
-    @Override protected void onRestart() { super.onRestart(); Lock.shield(this); if (list != null) load(false); }
+    @Override protected void onRestart() { super.onRestart(); Lock.shield(this); if (list == null) return; if (!characters.isEmpty()) { tabs(); filter(); } load(false); }
 
     private TextView nav(LinearLayout to, String label, int icon, final boolean forRecent) {
         TextView t = Ui.text(this, label, 12, Ui.MUTED);
@@ -472,6 +472,9 @@ public class MainActivity extends Activity {
     private void tabs() {
         List<String[]> all = new ArrayList<String[]>();
         all.add(new String[]{ALL, "All"});
+        int fresh = 0;
+        for (Item i : characters) if (News.is(i.avatar)) fresh++;
+        if (fresh > 0) all.add(new String[]{NEW, "New (" + fresh + ")"});
         for (Item i : characters) if (i.favourite) { all.add(new String[]{FAVOURITES, "Favourites"}); break; }
         all.addAll(tags);
         boolean known = false;
@@ -498,10 +501,11 @@ public class MainActivity extends Activity {
         PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(Menu.NONE, 1, 1, "Refresh");
         m.getMenu().add(Menu.NONE, 2, 2, "Import characters");
+        if (News.count() > 0) m.getMenu().add(Menu.NONE, 4, 2, "Mark all as seen");
         m.getMenu().add(Menu.NONE, 3, 3, "Settings");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem i) {
-                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 2) choose(); else startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                if (i.getItemId() == 1) { Images.forget(); load(true); } else if (i.getItemId() == 2) choose(); else if (i.getItemId() == 4) { News.allSeen(); tabs(); filter(); } else startActivity(new Intent(MainActivity.this, SettingsActivity.class));
                 return true;
             }
         });
@@ -579,6 +583,7 @@ public class MainActivity extends Activity {
                         if (client != App.client()) { again = false; load(true); return; }
                         if (failed == null) {
                             Images.retry();
+                            news(all);
                             take(all, chats, used, asked);
                         } else if (visible || characters.isEmpty()) {
                             if (!characters.isEmpty()) Toast.makeText(MainActivity.this, "These are the lists saved on this phone. " + failed, Toast.LENGTH_LONG).show();
@@ -589,6 +594,14 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    /** Notices the characters that weren't there before. */
+    private void news(List<Item> all) {
+        List<String> before = new ArrayList<String>(), now = new ArrayList<String>(), chatted = new ArrayList<String>();
+        for (Item i : characters) before.add(i.avatar);
+        for (Item i : all) { now.add(i.avatar); if (i.chatted > 0) chatted.add(i.avatar); }
+        News.update(before, now, chatted);
     }
 
     private static String first(String... s) { for (String x : s) if (!x.trim().isEmpty()) return x; return ""; }
@@ -609,7 +622,7 @@ public class MainActivity extends Activity {
         String q = search.getText().toString().trim().toLowerCase(Locale.getDefault());
         shown.clear();
         for (Item i : showRecent ? recent : characters) {
-            if (!showRecent && !tag.equals(ALL) && !(tag.equals(FAVOURITES) ? i.favourite : i.tags.contains(tag))) continue;
+            if (!showRecent && !tag.equals(ALL) && !(tag.equals(FAVOURITES) ? i.favourite : tag.equals(NEW) ? News.is(i.avatar) : i.tags.contains(tag))) continue;
             if (q.isEmpty() || i.name.toLowerCase(Locale.getDefault()).contains(q) || showRecent && i.line.toLowerCase(Locale.getDefault()).contains(q)) shown.add(i);
         }
         adapter.notifyDataSetChanged();
@@ -630,7 +643,7 @@ public class MainActivity extends Activity {
         else say(showRecent ? "No chats yet. Pick a character to start one." : "No characters on this server yet. Import one from the menu above.", !showRecent);
     }
 
-    private static final class Holder { ImageView image; TextView name, line, time, chat; ImageButton star; }
+    private static final class Holder { ImageView image; TextView name, line, time, chat; ImageButton star; View fresh, ring; }
 
     /** A picture card that is half as tall again as it is wide, like character cards. */
     private static final class Card extends FrameLayout {
@@ -677,6 +690,9 @@ public class MainActivity extends Activity {
             h.line.setVisibility(it.line.isEmpty() ? View.GONE : View.VISIBLE);
             h.chat.setContentDescription("Chat with " + it.name);
             h.chat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Ui.hideKeyboard(MainActivity.this); chat(it); } });
+            boolean fresh = News.is(it.avatar);
+            h.fresh.setVisibility(fresh ? View.VISIBLE : View.GONE);
+            h.ring.setVisibility(fresh ? View.VISIBLE : View.GONE);
             Favourites.star(h.star, it.name, it.favourite);
             h.star.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { favourite(it); } });
             ((View) h.image.getParent()).setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { page(it); } });
@@ -719,6 +735,20 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.TOP | Gravity.END);
             sp.setMargins(0, Ui.dp(c, 6), Ui.dp(c, 6), 0);
             f.addView(h.star, sp);
+            TextView fresh = Ui.text(c, "New", 13, Ui.GROUND);
+            fresh.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            fresh.setPadding(Ui.dp(c, 12), Ui.dp(c, 4), Ui.dp(c, 12), Ui.dp(c, 4));
+            fresh.setBackground(Ui.round(c, Ui.ACCENT, 14));
+            FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.START);
+            np.setMargins(Ui.dp(c, 12), Ui.dp(c, 14), 0, 0);
+            f.addView(fresh, np);
+            h.fresh = fresh;
+            h.ring = new View(c);
+            GradientDrawable line = new GradientDrawable();
+            line.setCornerRadius(Ui.dp(c, 14));
+            line.setStroke(Ui.dp(c, 2), Ui.ACCENT);
+            h.ring.setBackground(line);
+            f.addView(h.ring, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
             f.setTag(h);
             return f;
         }
