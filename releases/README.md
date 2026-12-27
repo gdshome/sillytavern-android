@@ -4,6 +4,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 
 | Version | Date | What changed | Source |
 |---|---|---|---|
+| [2.5](Taproom-2.5.apk) | 27 Dec 2026 | Marks new characters | [Code](https://github.com/gdshome/sillytavern-android/tree/0ec20de0f10ea12645f0357e7f85f65136725b77) |
 | [2.4](Taproom-2.4.apk) | 27 Dec 2026 | Open the character's page from the chat | [Code](https://github.com/gdshome/sillytavern-android/tree/f2d4c0f8b31f5bcb283f7ce14a37cfc72f8607d5) |
 | [2.3](Taproom-2.3.apk) | 27 Dec 2026 | Works with the Character Rewards server plugin | [Code](https://github.com/gdshome/sillytavern-android/tree/6e1d8ac34527ec23b2ef4bb2f26eda6e98fb33ee) |
 | [2.2](Taproom-2.2.apk) | 26 Dec 2026 | Hearts for points and unlocked images | [Code](https://github.com/gdshome/sillytavern-android/tree/149177c1600e069812661597960ab598a1189d0a) |
@@ -27,6 +28,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 ## Checksums (SHA-256)
 
 ```
+f512e34a3712e81387b564863eacff0d7ef118503f6b32da275470e466ab5d87  Taproom-2.5.apk
 469e1f0d8d8f85e160ea2510426da3342a008f238138426c447c7ffb67995b06  Taproom-2.4.apk
 78fa1a7a17adf79a61f54014c6b99759b83d686916ff3f2998ad61489986c307  Taproom-2.3.apk
 30c31f785561f19baaded3f2d69e18e06d0c6037d4065618b8dd651104cb6470  Taproom-2.2.apk
