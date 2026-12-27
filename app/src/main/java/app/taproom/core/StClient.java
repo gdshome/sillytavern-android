@@ -295,7 +295,7 @@ public class StClient {
 
     /** A file that may not exist. Returns null only when the server says so, never because of a problem. */
     byte[] optional(String path) throws IOException {
-        Reply r = send("GET", path + "?t=" + System.currentTimeMillis(), null, 20000);
+        Reply r = send("GET", path + (path.indexOf('?') < 0 ? "?t=" : "&t=") + System.currentTimeMillis(), null, 20000);
         if (r.code == 404) return null;
         if (r.code != 200) throw new StException("SillyTavern couldn't send a file (error " + r.code + ").");
         return r.body;

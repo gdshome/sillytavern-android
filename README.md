@@ -32,6 +32,8 @@ Version 2.0 adds the author's note, hiding messages from the model, memory and l
 
 Version 2.1 works with the Character Rewards extension (1.4.0 or later). Messages sent from the app earn points by the extension's own rules. The points show next to a heart above the chat and at the top of the character's page. Unlocked images are in the character's gallery, marked with a heart. The app keeps its count in `user/files/character-rewards-taproom.json` and never changes the extension's total. The extension adds the waiting points when SillyTavern's page opens.
 
+Version 2.3 works with the server plugin of Character Rewards 2. The server then counts the points of every account and keeps images locked until they are earned. The app reports each message to it, and keeps reports that couldn't be sent for later. Without the plugin the app works as in version 2.2.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

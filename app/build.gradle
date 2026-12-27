@@ -8,8 +8,8 @@ android {
         minSdk 23
         // 34 would also need a service type in the manifest, which the free build tools can't write.
         targetSdk 33
-        versionCode 17
-        versionName "2.2"
+        versionCode 18
+        versionName "2.3"
     }
     signingConfigs {
         own { storeFile file("../taproom.jks"); storePassword System.getenv("TAPROOM_KEY_PASSWORD"); keyAlias "taproom"; keyPassword System.getenv("TAPROOM_KEY_PASSWORD") }

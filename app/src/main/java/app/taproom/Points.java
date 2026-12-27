@@ -47,6 +47,7 @@ final class Points {
                     Rewards.Rules rules = Rewards.rules(client, setup);
                     if (rules == null) return;
                     String avatar = J.str(character, "avatar");
+                    if (rules.server()) { report(s, client, setup, character, avatar, text, now); return; }
                     int worth = rules.worth(text);
                     Object[] last = LAST.get(avatar);
                     if (worth == 0 || last != null && (last[1].equals(text) || now - (Long) last[0] < rules.cooldown * 1000L)) return;
@@ -61,13 +62,29 @@ final class Points {
                     }
                     if (r == null) return;
                     before = r.points() - worth;
-                    int opened = r.opened(before);
-                    tell(s, r, opened == 0 ? "" : opened == 1 ? "New image of " + s.name + " unlocked. It's in their gallery." : opened + " new images of " + s.name + " unlocked. They're in their gallery.");
+                    tell(s, r, news(s, r.opened(before)));
                 } catch (IOException ignored) {
                     // Without the extension's rules nothing can be counted.
                 } catch (RuntimeException ignored) { }
             }
         });
+    }
+
+    /** With the server plugin the server applies the rules, so every message goes there. */
+    private static void report(Session s, StClient client, Setup setup, JSONObject character, String avatar, String text, long now) throws IOException {
+        synchronized (ONE) {
+            Rewards.Local l = local(client);
+            // Read first, to notice what this message unlocks.
+            Rewards.note(l, avatar, text, now);
+            Rewards before = Rewards.read(client, setup, character, l);
+            Rewards.report(client, l, System.currentTimeMillis());
+            Rewards r = Rewards.read(client, setup, character, l);
+            tell(s, r, before == null || r == null ? "" : news(s, r.opened(before.points())));
+        }
+    }
+
+    private static String news(Session s, int opened) {
+        return opened == 0 ? "" : opened == 1 ? "New image of " + s.name + " unlocked. It's in their gallery." : opened + " new images of " + s.name + " unlocked. They're in their gallery.";
     }
 
     /** Reads the points for the line above the chat. */
@@ -81,10 +98,11 @@ final class Points {
 
     /** Sends what is still on this phone, then reads the points. Returns null without the extension. Not for the main thread. */
     static Rewards now(StClient client, Setup setup, JSONObject character) throws IOException {
-        if (Rewards.rules(client, setup) == null) return null;
+        Rewards.Rules rules = Rewards.rules(client, setup);
+        if (rules == null) return null;
         synchronized (ONE) {
             Rewards.Local l = local(client);
-            try { Rewards.save(client, setup, l); } catch (IOException ignored) { }
+            try { if (rules.server()) Rewards.report(client, l, System.currentTimeMillis()); else Rewards.save(client, setup, l); } catch (IOException ignored) { }
             return Rewards.read(client, setup, character, l);
         }
     }

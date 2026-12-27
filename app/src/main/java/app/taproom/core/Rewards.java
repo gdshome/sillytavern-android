@@ -18,6 +18,9 @@ import java.util.regex.Pattern;
  * Points of the Character Rewards extension. The extension runs in SillyTavern's page and keeps its totals in the settings,
  * which an open page can overwrite. So the app never changes them. It keeps its own count per character in a file, which
  * only ever grows, and the extension notes how much of that count it has added. The difference is still waiting.
+ *
+ * All that is only for servers without the extension's server plugin. With it, the server counts the points of every
+ * account and keeps the images locked, and the app only reports each message and shows what the server answers.
  */
 public final class Rewards {
     private static final String NAME = "character-rewards-taproom.json", FILE = "/user/files/" + NAME;
@@ -34,6 +37,12 @@ public final class Rewards {
     public static final class Rules {
         final long read = System.nanoTime();
         String folder = "";
+        /** The server plugin is running. */
+        boolean server;
+
+        /** The extension's page and the app both report messages to the server, which applies the rules itself. */
+        public boolean server() { return server; }
+
         int perMessage = 10, bonusEvery = 100, maxBonus = 10, minChars = 3;
         public int cooldown = 5;
         boolean testing;
@@ -85,12 +94,15 @@ public final class Rewards {
 
     private static final Map<String, Rules> KNOWN = new HashMap<String, Rules>();
 
-    /** Returns null when the extension isn't installed or is switched off. */
+    private static final String SERVER = "/api/plugins/character-rewards";
+
+    /** Returns null when the extension isn't installed or is switched off. The server plugin is enough by itself. */
     public static synchronized Rules rules(StClient client, Setup setup) throws IOException {
         Rules r = KNOWN.get(client.base());
         if (r == null || System.nanoTime() - r.read > 600000000000L) {
             r = new Rules();
-            for (JSONObject e : J.objects(client.getArray("/api/extensions/discover"))) if (J.str(e, "name").toLowerCase(java.util.Locale.ROOT).equals("third-party/character-rewards")) r.folder = J.str(e, "name");
+            r.server = client.optional(SERVER + "/status") != null;
+            if (!r.server) for (JSONObject e : J.objects(client.getArray("/api/extensions/discover"))) if (J.str(e, "name").toLowerCase(java.util.Locale.ROOT).equals("third-party/character-rewards")) r.folder = J.str(e, "name");
             if (!r.folder.isEmpty()) {
                 String at = "/scripts/extensions/" + r.folder + "/", config = text(client, at + "config.js"), bundle = text(client, at + "rewards.json");
                 if (config != null) {
@@ -105,6 +117,9 @@ public final class Rewards {
             }
             KNOWN.put(client.base(), r);
         }
+        if (r.server) return r;
+        // The plugin was in use and isn't running now. Points counted here would never reach it.
+        if (J.bool(J.obj(J.obj(setup.root, "extension_settings"), "characterRewards"), "server", false)) return null;
         return r.folder.isEmpty() || J.strings(J.arr(J.obj(setup.root, "extension_settings"), "disabledExtensions")).contains(r.folder) ? null : r;
     }
 
@@ -147,6 +162,10 @@ public final class Rewards {
         String avatar = J.str(character, "avatar");
         JSONObject own = own(setup, avatar);
         Rewards r = new Rewards();
+        if (rules.server) {
+            String t = text(client, SERVER + "/me?avatar=" + java.net.URLEncoder.encode(avatar, "UTF-8"));
+            try { return t == null ? null : r.answered(new JSONObject(t), own); } catch (JSONException e) { throw new StException("The points can't be read."); }
+        }
         r.counted = Math.max(0, J.integer(own, "points", 0));
         JSONObject ledger = ledger(client), queue = queue(local);
         r.waiting = Math.max(0, earned(ledger, avatar) - J.integer(own, "taproom", 0)) + unsaved(J.obj(queue, avatar), earned(ledger, avatar));
@@ -161,6 +180,42 @@ public final class Rewards {
         }
         Collections.sort(r.images, new Comparator<Image>() { @Override public int compare(Image a, Image b) { return a.cost < b.cost ? -1 : a.cost == b.cost ? 0 : 1; } });
         return r;
+    }
+
+    /** Takes an answer of the server plugin. A locked image comes without an address. */
+    private Rewards answered(JSONObject o, JSONObject own) throws IOException {
+        counted = J.integer(o, "points", 0);
+        for (JSONObject i : J.objects(J.arr(o, "images"))) {
+            String id = J.str(i, "id");
+            images.add(new Image(id.isEmpty() ? "" : SERVER + "/image/" + encode(id), J.integer(i, "cost", 0), id.isEmpty() ? "" : copy(own, id)));
+        }
+        return this;
+    }
+
+    // ---- Earning with the server plugin ----
+
+    /** Notes a message until the server has heard about it. */
+    public static void note(Local local, String avatar, String text, long now) {
+        JSONObject q = queue(local);
+        JSONArray left = new JSONArray(), all = J.arr(q, "messages");
+        for (int i = Math.max(0, all.length() - 99); i < all.length(); i++) left.put(all.opt(i));
+        left.put(J.of("id", java.util.UUID.randomUUID().toString(), "avatar", avatar, "text", text, "at", now));
+        J.put(q, "messages", left);
+        local.write(q.toString());
+    }
+
+    /** Reports the noted messages, oldest first. The server knows a message that it is told about twice. */
+    public static void report(StClient client, Local local, long now) throws IOException {
+        while (true) {
+            JSONObject q = queue(local);
+            JSONArray all = J.arr(q, "messages"), left = new JSONArray();
+            JSONObject first = all.optJSONObject(0);
+            if (first == null) return;
+            client.postObject(SERVER + "/earn", J.of("id", J.str(first, "id"), "avatar", J.str(first, "avatar"), "text", J.str(first, "text"), "ago", Math.max(0, now - first.optLong("at", now))));
+            for (int i = 1; i < all.length(); i++) left.put(all.opt(i));
+            J.put(q, "messages", left);
+            local.write(q.toString());
+        }
     }
 
     private static String copy(JSONObject own, String id) { return J.str(J.obj(own, "gallery"), id.replaceAll("\\.[^.]+$", "")); }
@@ -194,6 +249,7 @@ public final class Rewards {
         if (all.length() == 0) return;
         JSONObject ledger = ledger(client), characters = J.copy(ledger.optJSONObject("characters")), left = new JSONObject();
         for (String avatar : J.names(all)) {
+            if (avatar.equals("messages")) continue;
             int now = earned(ledger, avatar), more = unsaved(J.obj(all, avatar), now);
             if (more == 0) continue;
             // After a rename the extension's note is ahead of the file.
