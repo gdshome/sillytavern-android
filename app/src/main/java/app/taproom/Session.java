@@ -183,6 +183,21 @@ final class Session {
         });
     }
 
+    /** A note that comes into the chat as soon as it is open. */
+    private String brought;
+
+    void bring(final String text) {
+        if (busy || !loaded) { brought = text; return; }
+        work("", null, new Job() { @Override public void run() throws IOException { current(); chat.add(text); latest = true; } });
+    }
+
+    /** The person's name in this chat. */
+    String user() {
+        Setup s = setup;
+        String n = s == null ? "" : J.str(s.persona(chat == null ? new JSONObject() : chat.metadata()), "name");
+        return n.isEmpty() ? "you" : n;
+    }
+
     /** Answers the last message, or adds an alternative when the last message is a reply. */
     void retry() {
         final boolean swipe = !rows.isEmpty() && !waiting();
@@ -345,6 +360,7 @@ final class Session {
                             take(now, title);
                         }
                         if (asked) Keeper.end(App.context(), Session.this);
+                        if (ready && brought != null) { String b = brought; brought = null; bring(b); if (screen == null) return; }
                         if (screen == null) {
                             missed = shown;
                             unsentText = back;

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
+import app.taproom.core.Extras;
 import app.taproom.core.J;
 import app.taproom.core.Rewards;
 import app.taproom.core.Setup;
@@ -79,7 +80,16 @@ final class Points {
             Rewards before = Rewards.read(client, setup, character, l);
             Rewards.report(client, l, System.currentTimeMillis());
             Rewards r = Rewards.read(client, setup, character, l);
-            tell(s, r, before == null || r == null ? "" : news(s, r.opened(before.points())));
+            StringBuilder all = new StringBuilder(before == null || r == null ? "" : news(s, r.opened(before.points())));
+            if (before != null) {
+                String bonus = Extras.news(Extras.streak(client, avatar));
+                if (!bonus.isEmpty()) all.append(all.length() > 0 ? "\n" : "").append(bonus);
+                JSONObject notes = null;
+                try { notes = Extras.notes(client, avatar); } catch (IOException ignored) { }
+                int fresh = Extras.opened(notes, before.points());
+                if (fresh > 0) all.append(all.length() > 0 ? "\n" : "").append(fresh == 1 ? "New note from " + s.name + " unlocked. Read it from the menu." : fresh + " new notes from " + s.name + " unlocked. Read them from the menu.");
+            }
+            tell(s, r, all.toString());
         }
     }
 

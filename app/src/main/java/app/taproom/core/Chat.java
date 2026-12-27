@@ -213,6 +213,19 @@ public class Chat {
         }
     }
 
+    /** Adds something that the character says, without asking the model. */
+    public void add(String text) throws IOException {
+        check();
+        JSONObject m = J.of("name", J.str(character, "name"), "is_user", false, "is_system", false, "send_date", now(), "mes", text, "extra", new JSONObject());
+        messages.add(m);
+        try {
+            save();
+        } catch (IOException e) {
+            messages.remove(m);
+            throw e;
+        }
+    }
+
     /**
      * Asks the model for text. NORMAL adds a reply, SWIPE adds an alternative to the last one, CONTINUE lengthens it,
      * and IMPERSONATE only returns text. What arrived before a stop or a lost connection is kept.

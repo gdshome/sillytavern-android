@@ -73,6 +73,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         Intent i = getIntent();
         String file = state != null ? state.getString("file", "") : i.getStringExtra("file");
         attach(i.getStringExtra("avatar"), i.getStringExtra("name"), file == null ? "" : file, state == null && i.getBooleanExtra("new", false));
+        if (state == null && i.getStringExtra("note") != null) session.bring(i.getStringExtra("note"));
         input.setText(App.notes().getString("draft:" + session.avatar, ""));
         input.setSelection(input.length());
     }
@@ -588,6 +589,7 @@ public class ChatActivity extends Activity implements Session.Screen {
         m.getMenu().add(Menu.NONE, 1, 1, "New chat");
         m.getMenu().add(Menu.NONE, 2, 2, "All chats");
         m.getMenu().add(Menu.NONE, 12, 2, "Character page");
+        if (!session.points.isEmpty()) m.getMenu().add(Menu.NONE, 13, 2, "Reward notes");
         m.getMenu().add(Menu.NONE, 6, 3, "Search this chat");
         m.getMenu().add(Menu.NONE, 10, 3, "Author's Note");
         m.getMenu().add(Menu.NONE, 11, 3, "Memory");
@@ -608,6 +610,7 @@ public class ChatActivity extends Activity implements Session.Screen {
                 if (i.getItemId() == 6) { if (!session.rows.isEmpty()) startFind(); return true; }
                 if (i.getItemId() == 7) { setup(); return true; }
                 if (i.getItemId() == 12) { person(); return true; }
+                if (i.getItemId() == 13) { AddOns.notes(ChatActivity.this, session); return true; }
                 if (session.busy) { Toast.makeText(ChatActivity.this, "Wait for the reply, or stop it first.", Toast.LENGTH_SHORT).show(); return true; }
                 switch (i.getItemId()) {
                     case 1: attach(session.avatar, session.name, "", true); break;

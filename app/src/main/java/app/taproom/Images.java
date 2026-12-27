@@ -62,6 +62,7 @@ final class Images {
     /** Drops every copy, for when pictures were changed on the server or the server is another one. */
     static void forget() {
         app.taproom.core.Rewards.forget();
+        app.taproom.core.Extras.forget();
         CACHE.evictAll();
         MISSING.clear();
         // Moving on to a new folder makes the old copies unusable at once. Deleting them can take its time.

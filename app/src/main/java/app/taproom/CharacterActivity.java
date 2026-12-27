@@ -40,6 +40,7 @@ import java.util.Set;
 
 import app.taproom.core.Chat;
 import app.taproom.core.Gallery;
+import app.taproom.core.Extras;
 import app.taproom.core.J;
 import app.taproom.core.Rewards;
 import app.taproom.core.Setup;
@@ -60,7 +61,7 @@ public class CharacterActivity extends Activity {
     private Gallery gallery;
     private boolean loading, again, adding, whole;
     private FrameLayout hero;
-    private LinearLayout about, talks;
+    private LinearLayout about, talks, mail;
     private List<Picker.Option> chats = new ArrayList<Picker.Option>();
     private ImageButton star;
     private boolean favourite;
@@ -90,6 +91,10 @@ public class CharacterActivity extends Activity {
         talks.setPadding(side, Ui.dp(this, 12), side, 0);
         talks.setVisibility(View.GONE);
         head.addView(talks);
+        mail = Ui.column(this);
+        mail.setPadding(side, Ui.dp(this, 12), side, 0);
+        mail.setVisibility(View.GONE);
+        head.addView(mail);
         LinearLayout bar = Ui.row(this);
         bar.setPadding(side, Ui.dp(this, 20), side, Ui.dp(this, 8));
         heading = Ui.title(this, "Gallery", 18);
@@ -178,6 +183,29 @@ public class CharacterActivity extends Activity {
         face();
         load();
     }
+
+    /** Opens the last chat and puts a note into it. */
+    private void bring(String text) { startActivity(new Intent(this, ChatActivity.class).putExtra("avatar", avatar).putExtra("name", name).putExtra("file", "").putExtra("note", text)); }
+
+    /** Whether the character may write first. Only with the Character Messages plugin. */
+    private void mail() {
+        mail.removeAllViews();
+        final JSONObject now = extras.optJSONObject("messages");
+        mail.setVisibility(now == null ? View.GONE : View.VISIBLE);
+        if (now == null) return;
+        TextView t = Ui.title(this, "Messages", 18);
+        t.setPadding(0, 0, 0, Ui.dp(this, 6));
+        mail.addView(t);
+        LinearLayout row = Ui.column(this);
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        row.setBackground(Ui.press(this, Ui.round(this, Ui.RAISED, 12), 12));
+        row.addView(Ui.text(this, name + " writes first", 15, Ui.TEXT));
+        row.addView(Ui.text(this, Extras.mail(now), 13, Ui.MUTED));
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { AddOns.messages(CharacterActivity.this, avatar, name, now, new Runnable() { @Override public void run() { load(); } }); } });
+        mail.addView(row);
+    }
+
+    private JSONObject extras = new JSONObject();
 
     private void chat(String file, boolean fresh) { startActivity(new Intent(this, ChatActivity.class).putExtra("avatar", avatar).putExtra("name", name).putExtra("file", file).putExtra("new", fresh)); }
 
@@ -279,7 +307,9 @@ public class CharacterActivity extends Activity {
         if (text.equals(known)) return;
         known = text;
         chats = p.chats;
+        extras = p.extras;
         talks();
+        mail();
         points.setVisibility(p.rewards == null ? View.GONE : View.VISIBLE);
         rewards = p.rewards;
         if (p.rewards != null) {
@@ -313,7 +343,39 @@ public class CharacterActivity extends Activity {
             box.addView(bar, p);
             box.addView(Ui.text(this, next.cost - have + " to go. " + open + " of " + all + " pictures unlocked.", 14, Ui.MUTED));
         }
-        new AlertDialog.Builder(this).setTitle(have + (have == 1 ? " point" : " points") + " with " + name).setView(box).setPositiveButton("OK", null).show();
+        JSONObject streak = extras.optJSONObject("streak");
+        if (streak != null) {
+            boolean first = true;
+            for (String line : Extras.tell(streak)) {
+                TextView t = Ui.text(this, line, first ? 16 : 14, first ? Ui.TEXT : Ui.MUTED);
+                if (first) t.setPadding(0, Ui.dp(this, 16), 0, 0);
+                first = false;
+                box.addView(t);
+            }
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(have + (have == 1 ? " point" : " points") + " with " + name).setView(box).setPositiveButton("OK", null);
+        final JSONObject notes = extras.optJSONObject("notes");
+        if (notes != null) b.setNeutralButton("Notes (" + Extras.open(notes) + " of " + Extras.list(notes).size() + ")", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) { AddOns.notes(CharacterActivity.this, name, J.str(extras, "user", "you"), notes, new AddOns.Bring() { @Override public void on(String text) { bring(text); } }); }
+        });
+        b.show();
+    }
+
+    /** What the add-on plugins know. The page works without them. */
+    private JSONObject extras(StClient client, Setup s, boolean rewarded) {
+        JSONObject o = new JSONObject();
+        if (rewarded) {
+            J.put(o, "streak", Extras.streak(client, avatar));
+            final String news = Extras.news(o.optJSONObject("streak"));
+            // News is told once, so it isn't a part of what is kept.
+            if (o.optJSONObject("streak") != null) o.optJSONObject("streak").remove("news");
+            if (!news.isEmpty()) App.MAIN.post(new Runnable() { @Override public void run() { Toast.makeText(App.context(), news, Toast.LENGTH_LONG).show(); } });
+            try { J.put(o, "notes", Extras.notes(client, avatar)); } catch (IOException ignored) { }
+            String user = J.str(s.persona(new JSONObject()), "name");
+            J.put(o, "user", user.isEmpty() ? "you" : user);
+        }
+        try { J.put(o, "messages", Extras.messages(client, avatar)); } catch (IOException ignored) { }
+        return o;
     }
 
     private void load() {
@@ -344,6 +406,7 @@ public class CharacterActivity extends Activity {
                     p.gallery = Gallery.open(client, s, c);
                     // Points are an extra. The page works without them.
                     try { p.rewards = Points.now(client, s, c); } catch (IOException ignored) { }
+                    p.extras = extras(client, s, p.rewards != null);
                     written = p.text();
                     // After a refresh or a change of server this answer belongs to a folder that is gone.
                     if (client == App.client() && dir.equals(Images.folder())) Page.keep(dir, avatar, written);

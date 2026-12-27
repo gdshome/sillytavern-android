@@ -44,6 +44,8 @@ Version 2.8 marks characters with the tag "New" for as long as they have it. The
 
 Version 2.9 asks GitHub once a day for a newer version (`releases/latest.json`) and offers the download. The daily check can be switched off in the settings. The heart on a character's page shows how far the next reward picture is. With the Character Messages server plugin, the app looks about twice an hour for messages that characters wrote first and shows a notification.
 
+Version 2.10 brings the add-on plugins of Character Rewards into the app. Tapping the heart also shows the streak and leads to the reward notes, which can be added to the chat. The character's page has a setting for whether the character may write first (Character Messages plugin).
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

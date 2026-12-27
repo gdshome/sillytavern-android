@@ -21,6 +21,8 @@ final class Page {
     Gallery gallery;
     /** Null without the Character Rewards extension. */
     Rewards rewards;
+    /** What the add-on plugins say: "notes", "streak" and "messages", and the "user" for the notes. */
+    JSONObject extras = new JSONObject();
 
     /** The copies live with the saved pictures, so Refresh and a change of server remove them too. */
     private static File file(File dir, String avatar) { return new File(dir, "page-" + Shelf.id(avatar) + ".json"); }
@@ -28,7 +30,7 @@ final class Page {
     String text() {
         JSONArray all = new JSONArray();
         for (Picker.Option o : chats) all.put(new JSONArray().put(o.value).put(o.title).put(o.detail));
-        return J.of("story", story, "favourite", favourite, "chats", all, "gallery", gallery.save(), "rewards", rewards == null ? null : rewards.save()).toString();
+        return J.of("story", story, "favourite", favourite, "chats", all, "gallery", gallery.save(), "rewards", rewards == null ? null : rewards.save(), "extras", extras).toString();
     }
 
     /** Returns null when there is no usable copy. */
@@ -44,6 +46,7 @@ final class Page {
             for (int i = 0; i < all.length(); i++) { JSONArray c = all.getJSONArray(i); p.chats.add(new Picker.Option(c.getString(0), c.getString(1), c.getString(2))); }
             p.gallery = Gallery.saved(client, J.obj(o, "gallery"));
             p.rewards = Rewards.saved(o.optJSONObject("rewards"));
+            p.extras = J.obj(o, "extras");
             return p;
         } catch (JSONException e) { return null; }
     }
