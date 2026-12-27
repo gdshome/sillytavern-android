@@ -4,6 +4,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 
 | Version | Date | What changed | Source |
 |---|---|---|---|
+| [2.9](Taproom-2.9.apk) | 27 Dec 2026 | Tells you about new versions, shows how far the next reward is, and notifies you when a character writes first | [Code](https://github.com/gdshome/sillytavern-android/tree/bb91626df154e66e99e50ea58cc7a48769773038) |
 | [2.8](Taproom-2.8.apk) | 27 Dec 2026 | Shows the tag New on characters | [Code](https://github.com/gdshome/sillytavern-android/tree/fba1437ed67960ea0150c5be20b1a57f597a3022) |
 | [2.7](Taproom-2.7.apk) | 27 Dec 2026 | Takes back 2.6. The Character Rewards extension handles the tag New | [Code](https://github.com/gdshome/sillytavern-android/tree/13ba7405460b5faadc1c186a029e13f487259ab8) |
 | [2.6](Taproom-2.6.apk) | 27 Dec 2026 | Marks characters with the tag New, and removes it after a week | [Code](https://github.com/gdshome/sillytavern-android/tree/10feb2bc32626640f6a5dd664b6046d1fac33e4a) |
@@ -31,6 +32,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 ## Checksums (SHA-256)
 
 ```
+b1e9b17603e7f4a26042cf7fe06fee4414e3b6c4dc5fde6c3e3c7f03731f05ab  Taproom-2.9.apk
 937cb3bb011977c1f33abe85c16823ba2717f0e822413605d2d68203d58ae28e  Taproom-2.8.apk
 00dd4086b21d89bfd401dafd1bb4fb82945ee811bf3716e3f6a13026b756eb47  Taproom-2.7.apk
 4ba1f7c4c65415ab19ed9fc6b9b8cd40fb0f6f1d00743c03f8c3125cb4346436  Taproom-2.6.apk
