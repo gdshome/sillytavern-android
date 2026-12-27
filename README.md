@@ -38,7 +38,9 @@ In version 2.4 the character's picture and name at the top of a chat open the ch
 
 Version 2.5 marks characters that were added since the last look. The mark goes away when the character is opened or has a chat. It is kept on the phone, for each server and account.
 
-Version 2.7 is version 2.5 again. The tag "New" of version 2.6 is now the work of the Character Rewards extension (2.1.0 or later).
+Version 2.7 is version 2.5 again. The tag "New" of version 2.6 is now the work of the [New Character Tag](https://github.com/gdshome/new-character-tag) extension.
+
+Version 2.8 marks characters with the tag "New" for as long as they have it. The app never adds or removes that tag by itself.
 
 ## Set up the server
 

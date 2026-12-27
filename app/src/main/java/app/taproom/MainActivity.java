@@ -66,6 +66,8 @@ public class MainActivity extends Activity {
         String avatar, name, line, file = "";
         long time, added, chatted;
         boolean favourite;
+        /** It has the SillyTavern tag "New". The New Character Tag extension gives and removes that tag, the app only shows it. */
+        boolean tagged;
         Set<String> tags = new HashSet<String>();
     }
 
@@ -243,7 +245,11 @@ public class MainActivity extends Activity {
         for (Item i : characters) i.favourite = Favourites.now(i.avatar, i.favourite, asked);
         sort();
         recent.clear(); recent.addAll(chats);
-        tags.clear(); tags.addAll(used);
+        Set<String> ids = newTags(used);
+        for (Item i : characters) i.tagged = !Collections.disjoint(i.tags, ids);
+        tags.clear();
+        // The tab for new characters shows the tag "New" too.
+        for (String[] t : used) if (!ids.contains(t[0])) tags.add(t);
         tabs();
         filter();
     }
@@ -473,7 +479,7 @@ public class MainActivity extends Activity {
         List<String[]> all = new ArrayList<String[]>();
         all.add(new String[]{ALL, "All"});
         int fresh = 0;
-        for (Item i : characters) if (News.is(i.avatar)) fresh++;
+        for (Item i : characters) if (fresh(i)) fresh++;
         if (fresh > 0) all.add(new String[]{NEW, "New (" + fresh + ")"});
         for (Item i : characters) if (i.favourite) { all.add(new String[]{FAVOURITES, "Favourites"}); break; }
         all.addAll(tags);
@@ -604,6 +610,14 @@ public class MainActivity extends Activity {
         News.update(before, now, chatted);
     }
 
+    private static Set<String> newTags(List<String[]> tags) {
+        Set<String> ids = new HashSet<String>();
+        for (String[] t : tags) if (t[1].trim().equalsIgnoreCase("New")) ids.add(t[0]);
+        return ids;
+    }
+
+    private static boolean fresh(Item i) { return i.tagged || News.is(i.avatar); }
+
     private static String first(String... s) { for (String x : s) if (!x.trim().isEmpty()) return x; return ""; }
 
     /** Makes a plain single line for the list. */
@@ -622,7 +636,7 @@ public class MainActivity extends Activity {
         String q = search.getText().toString().trim().toLowerCase(Locale.getDefault());
         shown.clear();
         for (Item i : showRecent ? recent : characters) {
-            if (!showRecent && !tag.equals(ALL) && !(tag.equals(FAVOURITES) ? i.favourite : tag.equals(NEW) ? News.is(i.avatar) : i.tags.contains(tag))) continue;
+            if (!showRecent && !tag.equals(ALL) && !(tag.equals(FAVOURITES) ? i.favourite : tag.equals(NEW) ? fresh(i) : i.tags.contains(tag))) continue;
             if (q.isEmpty() || i.name.toLowerCase(Locale.getDefault()).contains(q) || showRecent && i.line.toLowerCase(Locale.getDefault()).contains(q)) shown.add(i);
         }
         adapter.notifyDataSetChanged();
@@ -690,7 +704,7 @@ public class MainActivity extends Activity {
             h.line.setVisibility(it.line.isEmpty() ? View.GONE : View.VISIBLE);
             h.chat.setContentDescription("Chat with " + it.name);
             h.chat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Ui.hideKeyboard(MainActivity.this); chat(it); } });
-            boolean fresh = News.is(it.avatar);
+            boolean fresh = fresh(it);
             h.fresh.setVisibility(fresh ? View.VISIBLE : View.GONE);
             h.ring.setVisibility(fresh ? View.VISIBLE : View.GONE);
             Favourites.star(h.star, it.name, it.favourite);
