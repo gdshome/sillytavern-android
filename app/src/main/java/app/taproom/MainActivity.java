@@ -197,6 +197,8 @@ public class MainActivity extends Activity {
         section(false);
         saved();
         load(true);
+        Inbox.check();
+        Updates.look(this, false);
     }
 
     // ---- The copy on this phone ----
@@ -441,7 +443,7 @@ public class MainActivity extends Activity {
         if (list != null && i.getBooleanExtra("reload", false)) { characters.clear(); recent.clear(); load(true); }
     }
 
-    @Override protected void onRestart() { super.onRestart(); Lock.shield(this); if (list == null) return; if (!characters.isEmpty()) { tabs(); filter(); } load(false); }
+    @Override protected void onRestart() { super.onRestart(); Lock.shield(this); if (list == null) return; if (!characters.isEmpty()) { tabs(); filter(); } load(false); Inbox.check(); Updates.look(this, false); }
 
     private TextView nav(LinearLayout to, String label, int icon, final boolean forRecent) {
         TextView t = Ui.text(this, label, 12, Ui.MUTED);

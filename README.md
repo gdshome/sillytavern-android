@@ -42,6 +42,8 @@ Version 2.7 is version 2.5 again. The tag "New" of version 2.6 is now the work o
 
 Version 2.8 marks characters with the tag "New" for as long as they have it. The app never adds or removes that tag by itself.
 
+Version 2.9 asks GitHub once a day for a newer version (`releases/latest.json`) and offers the download. The daily check can be switched off in the settings. The heart on a character's page shows how far the next reward picture is. With the Character Messages server plugin, the app looks about twice an hour for messages that characters wrote first and shows a notification.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

@@ -14,6 +14,8 @@ import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.content.res.ColorStateList;
+import android.widget.ProgressBar;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -39,6 +41,7 @@ import java.util.Set;
 import app.taproom.core.Chat;
 import app.taproom.core.Gallery;
 import app.taproom.core.J;
+import app.taproom.core.Rewards;
 import app.taproom.core.Setup;
 import app.taproom.core.StClient;
 import app.taproom.core.StException;
@@ -126,10 +129,11 @@ public class CharacterActivity extends Activity {
         points.setGravity(Gravity.CENTER_VERTICAL);
         points.setSingleLine(true);
         points.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 16), 0);
-        points.setBackground(Ui.round(this, 0xB3121016, 24));
+        points.setBackground(Ui.press(this, Ui.round(this, 0xB3121016, 24), 24));
         points.setCompoundDrawablePadding(Ui.dp(this, 6));
         points.setCompoundDrawablesRelative(Ui.heart(this, 20), null, null, null);
         points.setVisibility(View.GONE);
+        points.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (rewards != null) progress(rewards); } });
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.dp(this, 48));
         hp.setMargins(Ui.dp(this, 64), Ui.dp(this, 8), Ui.dp(this, 120), 0);
         body.addView(points, hp);
@@ -277,13 +281,39 @@ public class CharacterActivity extends Activity {
         chats = p.chats;
         talks();
         points.setVisibility(p.rewards == null ? View.GONE : View.VISIBLE);
+        rewards = p.rewards;
         if (p.rewards != null) {
             points.setText(String.valueOf(p.rewards.points()));
-            points.setContentDescription(p.rewards.points() + (p.rewards.points() == 1 ? " point" : " points"));
+            points.setContentDescription(p.rewards.points() + (p.rewards.points() == 1 ? " point" : " points") + ". Show the next reward.");
         }
         if (!p.story.equals(story)) { story = p.story; tell(); }
         heading.setText(pictures.isEmpty() ? "Gallery" : "Gallery · " + pictures.size());
         adapter.notifyDataSetChanged();
+    }
+
+    private Rewards rewards;
+
+    /** How far it is to the next picture. */
+    private void progress(Rewards r) {
+        int have = r.points(), all = r.images.size(), open = r.openCount();
+        Rewards.Image next = r.next();
+        LinearLayout box = Ui.column(this);
+        box.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), 0);
+        if (next == null) box.addView(Ui.text(this, all == 0 ? name + " has no reward pictures yet." : all == 1 ? "The reward picture is unlocked." : "All " + all + " reward pictures are unlocked.", 16, Ui.TEXT));
+        else {
+            box.addView(Ui.text(this, "Next picture at " + next.cost + " points", 16, Ui.TEXT));
+            int from = 0;
+            for (Rewards.Image i : r.images) if (r.open(i)) from = Math.max(from, i.cost);
+            ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(Math.max(1, next.cost - from));
+            bar.setProgress(Math.max(0, have - from));
+            bar.setProgressTintList(ColorStateList.valueOf(Ui.HEART));
+            LinearLayout.LayoutParams p = Ui.size(Ui.FILL, Ui.dp(this, 24));
+            p.topMargin = Ui.dp(this, 8);
+            box.addView(bar, p);
+            box.addView(Ui.text(this, next.cost - have + " to go. " + open + " of " + all + " pictures unlocked.", 14, Ui.MUTED));
+        }
+        new AlertDialog.Builder(this).setTitle(have + (have == 1 ? " point" : " points") + " with " + name).setView(box).setPositiveButton("OK", null).show();
     }
 
     private void load() {

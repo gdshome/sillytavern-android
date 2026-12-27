@@ -74,6 +74,9 @@ public class SettingsActivity extends Activity {
         heading("Connection");
         row("Connection settings", App.vault().get("address"), 0, new Runnable() { @Override public void run() { startActivity(new Intent(a, ConnectActivity.class)); } });
         row("Test connection", "Shows which step fails, and how to fix it", 0, new Runnable() { @Override public void run() { Tester.run(a); } });
+        heading("Updates");
+        row("Check for a new version", "This is Taproom " + App.VERSION, 0, new Runnable() { @Override public void run() { Updates.look(a, true); } });
+        row("Daily check", Updates.daily() ? "On. Taproom asks GitHub once a day and tells you. Tap to switch it off." : "Off. Tap to switch it on.", 0, new Runnable() { @Override public void run() { Updates.flip(); build(); } });
         TextView version = Ui.text(this, "Taproom " + App.VERSION, 13, Ui.MUTED);
         version.setPadding(Ui.dp(this, 20), Ui.dp(this, 24), Ui.dp(this, 20), 0);
         rows.addView(version);

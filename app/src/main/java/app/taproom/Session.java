@@ -80,6 +80,7 @@ final class Session {
                 JSONObject character = Chat.character(client, avatar);
                 Images.note(java.util.Collections.singletonList(character));
                 if (J.str(character, "name").isEmpty()) throw new StException("This character isn't on the server any more.");
+                if (!startNew) Inbox.deliver(client, avatar);
                 String want = file;
                 if (startNew) want = "";
                 else if (want.isEmpty()) {
@@ -124,6 +125,7 @@ final class Session {
                 try {
                     fresh = true;
                     Setup s = Setup.load(client, Switcher.choices());
+                    Inbox.deliver(client, avatar);
                     boolean changed = chat.refresh();
                     String before = label();
                     setup = s;

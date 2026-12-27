@@ -87,6 +87,11 @@ public final class Rewards {
         try { return java.net.URLDecoder.decode(p.replace("+", "%2B"), "UTF-8"); } catch (IOException e) { return p; } catch (IllegalArgumentException e) { return p; }
     }
 
+    /** The cheapest image that is still locked, or null. */
+    public Image next() { for (Image i : images) if (!open(i)) return i; return null; }
+
+    public int openCount() { int n = 0; for (Image i : images) if (open(i)) n++; return n; }
+
     /** Images that these points opened. */
     public int opened(int before) { int n = 0; for (Image i : images) if (i.cost > before && i.cost <= points()) n++; return n; }
 
