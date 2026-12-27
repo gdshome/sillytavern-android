@@ -115,20 +115,6 @@ public class Tags {
         }
     }
 
-    /** Takes a tag away from some characters. The tag itself stays. Nothing is saved when none of them has it. */
-    public static void remove(StClient client, String name, Collection<String> from) throws IOException {
-        synchronized (ONE) {
-            Tags t = load(client);
-            boolean changed = false;
-            for (JSONObject o : J.objects(t.tags)) {
-                String id = J.str(o, "id");
-                if (!J.str(o, "name").trim().equalsIgnoreCase(name)) continue;
-                for (String avatar : from) if (J.strings(J.arr(t.map, avatar)).contains(id)) { t.take(avatar, id); changed = true; }
-            }
-            if (changed) t.save(client);
-        }
-    }
-
     public static void rename(StClient client, String id, String name) throws IOException {
         synchronized (ONE) {
             Tags t = load(client);
