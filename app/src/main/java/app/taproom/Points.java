@@ -62,7 +62,7 @@ final class Points {
                     if (r == null) return;
                     before = r.points() - worth;
                     int opened = r.opened(before);
-                    tell(s, r, opened == 0 ? "" : opened == 1 ? "New image of " + s.name + " unlocked. See it on their page." : opened + " new images of " + s.name + " unlocked. See them on their page.");
+                    tell(s, r, opened == 0 ? "" : opened == 1 ? "New image of " + s.name + " unlocked. It's in their gallery." : opened + " new images of " + s.name + " unlocked. They're in their gallery.");
                 } catch (IOException ignored) {
                     // Without the extension's rules nothing can be counted.
                 } catch (RuntimeException ignored) { }
@@ -92,7 +92,7 @@ final class Points {
     private static void tell(final Session s, final Rewards r, final String news) {
         App.MAIN.post(new Runnable() {
             @Override public void run() {
-                String points = r == null ? "" : r.points() + (r.points() == 1 ? " point" : " points");
+                String points = r == null ? "" : String.valueOf(r.points());
                 boolean same = points.equals(s.points);
                 s.points = points;
                 if (s.screen == null) return;

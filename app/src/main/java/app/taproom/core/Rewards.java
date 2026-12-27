@@ -25,7 +25,9 @@ public final class Rewards {
     public static final class Image {
         public final String path;
         public final int cost;
-        Image(String path, int cost) { this.path = path; this.cost = cost; }
+        /** Where the extension put its copy in the gallery, or empty. The copy may have been deleted since. */
+        final String copy;
+        Image(String path, int cost, String copy) { this.path = path; this.cost = cost; this.copy = copy; }
     }
 
     /** The extension's own rules and pictures. */
@@ -55,6 +57,26 @@ public final class Rewards {
     public int points() { return counted + waiting; }
 
     public boolean open(Image i) { return all || points() >= i.cost; }
+
+    /**
+     * The gallery with the unlocked images in it, the dearest first. An image that the extension has copied into the
+     * gallery shows only as that copy, and not at all when the person deleted the copy.
+     */
+    public void mix(List<String> gallery, List<String> pictures, java.util.Set<String> hearts) {
+        Map<String, String> there = new HashMap<String, String>();
+        for (String p : gallery) there.put(plain(p), p);
+        for (Image i : images) {
+            if (!i.copy.isEmpty()) { String p = there.get(plain(i.copy)); if (p != null) hearts.add(p); }
+            else if (open(i) && hearts.add(i.path)) pictures.add(0, i.path);
+        }
+        pictures.addAll(gallery);
+    }
+
+    /** A path as the server's disk has it. */
+    private static String plain(String path) {
+        String p = path.startsWith("/") ? path.substring(1) : path;
+        try { return java.net.URLDecoder.decode(p.replace("+", "%2B"), "UTF-8"); } catch (IOException e) { return p; } catch (IllegalArgumentException e) { return p; }
+    }
 
     /** Images that these points opened. */
     public int opened(int before) { int n = 0; for (Image i : images) if (i.cost > before && i.cost <= points()) n++; return n; }
@@ -130,16 +152,18 @@ public final class Rewards {
         r.waiting = Math.max(0, earned(ledger, avatar) - J.integer(own, "taproom", 0)) + unsaved(J.obj(queue, avatar), earned(ledger, avatar));
         r.all = rules.testing && J.bool(J.obj(J.obj(setup.root, "extension_settings"), "characterRewards"), "revealAll", false);
         List<JSONObject> mine = J.objects(J.arr(own, "images"));
-        if (rules.testing && !mine.isEmpty()) for (JSONObject i : mine) r.images.add(new Image(encode(J.str(i, "url").replace("%23", "#")), J.integer(i, "cost", 0)));
+        if (rules.testing && !mine.isEmpty()) for (JSONObject i : mine) r.images.add(new Image(encode(J.str(i, "url").replace("%23", "#")), J.integer(i, "cost", 0), copy(own, J.str(i, "id"))));
         else {
             JSONObject entry = null;
             for (JSONObject b : rules.bundle) if (entry == null && J.str(b, "avatar").equals(avatar)) entry = b;
             for (JSONObject b : rules.bundle) if (entry == null && J.str(b, "name").equals(J.str(character, "name"))) entry = b;
-            for (JSONObject i : J.objects(J.arr(entry, "images"))) r.images.add(new Image("/scripts/extensions/" + rules.folder + "/rewards/" + encode(J.str(i, "file")), J.integer(i, "cost", 0)));
+            for (JSONObject i : J.objects(J.arr(entry, "images"))) r.images.add(new Image("/scripts/extensions/" + rules.folder + "/rewards/" + encode(J.str(i, "file")), J.integer(i, "cost", 0), copy(own, J.str(i, "file"))));
         }
         Collections.sort(r.images, new Comparator<Image>() { @Override public int compare(Image a, Image b) { return a.cost < b.cost ? -1 : a.cost == b.cost ? 0 : 1; } });
         return r;
     }
+
+    private static String copy(JSONObject own, String id) { return J.str(J.obj(own, "gallery"), id.replaceAll("\\.[^.]+$", "")); }
 
     private static String encode(String path) throws IOException {
         StringBuilder out = new StringBuilder();
@@ -189,7 +213,7 @@ public final class Rewards {
 
     public JSONObject save() {
         JSONArray a = new JSONArray();
-        for (Image i : images) a.put(J.of("path", i.path, "cost", i.cost));
+        for (Image i : images) a.put(J.of("path", i.path, "cost", i.cost, "copy", i.copy));
         return J.of("counted", counted, "waiting", waiting, "all", all, "images", a);
     }
 
@@ -199,7 +223,7 @@ public final class Rewards {
         r.counted = J.integer(o, "counted", 0);
         r.waiting = J.integer(o, "waiting", 0);
         r.all = J.bool(o, "all", false);
-        for (JSONObject i : J.objects(J.arr(o, "images"))) r.images.add(new Image(J.str(i, "path"), J.integer(i, "cost", 0)));
+        for (JSONObject i : J.objects(J.arr(o, "images"))) r.images.add(new Image(J.str(i, "path"), J.integer(i, "cost", 0), J.str(i, "copy")));
         return r;
     }
 }

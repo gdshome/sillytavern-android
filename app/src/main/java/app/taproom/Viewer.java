@@ -20,7 +20,7 @@ import java.util.List;
 
 /** Shows pictures on the whole screen. A tap closes it, and a swipe goes to the next one. */
 final class Viewer {
-    interface Delete { void on(String path); }
+    interface Delete { boolean can(String path); void on(String path); }
 
     private final Dialog dialog;
     private final List<String> paths;
@@ -29,6 +29,8 @@ final class Viewer {
     private final TextView count;
     private final String title;
     private int at;
+    private ImageButton bin;
+    private Delete delete;
 
     static Viewer one(Activity a, String path, String title) { return new Viewer(a, Collections.singletonList(path), 0, title, null); }
 
@@ -88,6 +90,8 @@ final class Viewer {
             ImageButton bin = Ui.icon(a, R.drawable.ic_delete, "Delete picture", Ui.TEXT);
             bin.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { delete.on(Viewer.this.paths.get(at)); } });
             top.addView(bin);
+            this.bin = bin;
+            this.delete = delete;
         }
         box.addView(top, new FrameLayout.LayoutParams(Ui.FILL, Ui.WRAP, Gravity.TOP));
         dialog.setContentView(box);
@@ -111,6 +115,7 @@ final class Viewer {
     private void load() {
         final int now = at;
         String path = paths.get(at);
+        if (bin != null) bin.setVisibility(delete.can(path) ? View.VISIBLE : View.GONE);
         count.setText(paths.size() > 1 ? (at + 1) + " / " + paths.size() : "");
         image.setContentDescription((title.isEmpty() ? "Picture" + (paths.size() > 1 ? " " + (at + 1) : "") : title) + ". Tap to close.");
         image.setImageDrawable(null);

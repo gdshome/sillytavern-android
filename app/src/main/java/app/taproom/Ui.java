@@ -30,6 +30,8 @@ final class Ui {
 
     private Ui() { }
 
+    static final int HEART = 0xFFFF5C7A;
+
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
     static LinearLayout column(Context c) { LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); return l; }
@@ -63,6 +65,13 @@ final class Ui {
 
     static Drawable press(Context c, Drawable content, float radius) {
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, round(c, 0xFFFFFFFF, radius));
+    }
+
+    static Drawable heart(Context c, int size) {
+        Drawable d = c.getDrawable(R.drawable.ic_heart).mutate();
+        d.setTint(HEART);
+        d.setBounds(0, 0, dp(c, size), dp(c, size));
+        return d;
     }
 
     static ImageButton icon(Context c, int drawable, String label, int color) {

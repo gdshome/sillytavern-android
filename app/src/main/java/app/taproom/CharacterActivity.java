@@ -9,6 +9,9 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -29,12 +32,13 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import app.taproom.core.Chat;
 import app.taproom.core.Gallery;
 import app.taproom.core.J;
-import app.taproom.core.Rewards;
 import app.taproom.core.Setup;
 import app.taproom.core.StClient;
 import app.taproom.core.StException;
@@ -44,7 +48,10 @@ public class CharacterActivity extends Activity {
     private static final int ADD = 8, LINES = 8;
     private String avatar, name;
     private final Tiles adapter = new Tiles();
+    /** The gallery and the unlocked rewards. */
     private List<String> pictures = new ArrayList<String>();
+    /** Which of them are rewards. */
+    private Set<String> hearts = new HashSet<String>();
     /** Null until it is known. */
     private String story;
     private Gallery gallery;
@@ -55,7 +62,7 @@ public class CharacterActivity extends Activity {
     private ImageButton star;
     private boolean favourite;
     private View startNew;
-    private TextView heading, note, add, retry;
+    private TextView heading, note, add, retry, points;
     private Viewer viewer;
 
     @Override protected void onCreate(Bundle state) {
@@ -79,10 +86,6 @@ public class CharacterActivity extends Activity {
         talks.setPadding(side, Ui.dp(this, 12), side, 0);
         talks.setVisibility(View.GONE);
         head.addView(talks);
-        prizes = Ui.column(this);
-        prizes.setPadding(side, Ui.dp(this, 12), side, 0);
-        prizes.setVisibility(View.GONE);
-        head.addView(prizes);
         LinearLayout bar = Ui.row(this);
         bar.setPadding(side, Ui.dp(this, 20), side, Ui.dp(this, 8));
         heading = Ui.title(this, "Gallery", 18);
@@ -118,6 +121,17 @@ public class CharacterActivity extends Activity {
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48));
         bp.setMargins(Ui.dp(this, 8), Ui.dp(this, 8), 0, 0);
         body.addView(back, bp);
+        points = Ui.text(this, "", 16, Ui.TEXT);
+        points.setGravity(Gravity.CENTER_VERTICAL);
+        points.setSingleLine(true);
+        points.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 16), 0);
+        points.setBackground(Ui.round(this, 0xB3121016, 24));
+        points.setCompoundDrawablePadding(Ui.dp(this, 6));
+        points.setCompoundDrawablesRelative(Ui.heart(this, 20), null, null, null);
+        points.setVisibility(View.GONE);
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.dp(this, 48));
+        hp.setMargins(Ui.dp(this, 64), Ui.dp(this, 8), Ui.dp(this, 120), 0);
+        body.addView(points, hp);
         star = Ui.icon(this, R.drawable.ic_star_off, "", Ui.TEXT);
         star.setBackground(Ui.press(this, Ui.round(this, 0xB3121016, 24), 24));
         star.setVisibility(View.GONE);
@@ -210,79 +224,6 @@ public class CharacterActivity extends Activity {
 
     private Picker files;
 
-    // ---- Rewards ----
-
-    private static final int PRIZES = 9;
-    private LinearLayout prizes;
-    private boolean everyPrize;
-
-    /** The points and images of the Character Rewards extension. */
-    private void prizes(final Rewards r) {
-        prizes.removeAllViews();
-        prizes.setVisibility(r == null ? View.GONE : View.VISIBLE);
-        if (r == null) return;
-        TextView t = Ui.title(this, "Rewards · " + r.points() + (r.points() == 1 ? " point" : " points"), 18);
-        prizes.addView(t);
-        int open = 0, next = -1;
-        final List<String> shown = new ArrayList<String>();
-        for (Rewards.Image i : r.images) { if (r.open(i)) { open++; shown.add(i.path); } else if (next < 0) next = i.cost; }
-        String line = r.images.isEmpty() ? "No reward images have been added for this character yet." : open + " of " + r.images.size() + " images unlocked." + (next < 0 ? "" : " The next one opens at " + next + " points.");
-        if (r.waiting > 0) line += " SillyTavern adds " + r.waiting + " of these points" + " the next time you open its web page.";
-        TextView d = Ui.text(this, line, 14, Ui.MUTED);
-        d.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 8));
-        prizes.addView(d);
-        int n = Math.max(3, getResources().getConfiguration().screenWidthDp / 130), gap = Ui.dp(this, 3), count = everyPrize ? r.images.size() : Math.min(PRIZES, r.images.size());
-        for (int i = 0, at = 0; i < count; i += n) {
-            LinearLayout row = Ui.row(this);
-            for (int k = i; k < i + n; k++) {
-                LinearLayout.LayoutParams p = Ui.grow(Ui.WRAP);
-                p.setMargins(gap, gap, gap, gap);
-                if (k >= count) { row.addView(new Square(this), p); continue; }
-                Rewards.Image image = r.images.get(k);
-                Square box = new Square(this);
-                box.setBackground(Ui.round(this, Ui.RAISED, 8));
-                box.setClipToOutline(true);
-                if (r.open(image)) {
-                    final int index = at++;
-                    ImageView v = new ImageView(this);
-                    v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    v.setContentDescription("Reward image " + (index + 1));
-                    v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { viewer = new Viewer(CharacterActivity.this, shown, index, "", null); } });
-                    Images.show(v, Images.TILE, image.path);
-                    box.addView(v, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
-                } else {
-                    LinearLayout words = Ui.column(this);
-                    words.setGravity(Gravity.CENTER);
-                    ImageView lock = new ImageView(this);
-                    lock.setImageResource(R.drawable.ic_lock);
-                    lock.setColorFilter(Ui.MUTED);
-                    words.addView(lock);
-                    TextView cost = Ui.text(this, image.cost + " points", 13, Ui.TEXT), left = Ui.text(this, image.cost - r.points() + " to go", 12, Ui.MUTED);
-                    cost.setGravity(Gravity.CENTER);
-                    left.setGravity(Gravity.CENTER);
-                    words.addView(cost);
-                    words.addView(left);
-                    box.setContentDescription("Locked image. Opens at " + image.cost + " points.");
-                    box.addView(words, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
-                }
-                row.addView(box, p);
-            }
-            prizes.addView(row);
-        }
-        if (r.images.size() <= PRIZES) return;
-        TextView more = Ui.text(this, everyPrize ? "Show fewer" : "Show all " + r.images.size(), 15, Ui.ACCENT);
-        more.setGravity(Gravity.CENTER_VERTICAL);
-        more.setMinHeight(Ui.dp(this, 48));
-        more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { everyPrize = !everyPrize; prizes(r); } });
-        prizes.addView(more);
-    }
-
-    private static final class Square extends FrameLayout {
-        Square(Context c) { super(c); }
-
-        @Override protected void onMeasure(int w, int h) { super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(View.MeasureSpec.getSize(w), View.MeasureSpec.EXACTLY)); }
-    }
-
     private void change(Picker.Option o) {
         ChatFiles.menu(this, avatar, o.value, new ChatFiles.Done() { @Override public void changed(String now) { if (files != null) files.close(); load(); } });
     }
@@ -325,14 +266,20 @@ public class CharacterActivity extends Activity {
         star.setVisibility(View.VISIBLE);
         add.setVisibility(View.VISIBLE);
         gallery = p.gallery;
-        pictures = p.gallery.pictures;
+        pictures = new ArrayList<String>();
+        hearts = new HashSet<String>();
+        if (p.rewards == null) pictures.addAll(p.gallery.pictures); else p.rewards.mix(p.gallery.pictures, pictures, hearts);
         say(pictures.isEmpty() ? "No pictures yet. Add some, or use “Make a picture” in a chat." : "");
         // Without a change nothing is drawn again, so the page doesn't move under the finger.
         if (text.equals(known)) return;
         known = text;
         chats = p.chats;
         talks();
-        prizes(p.rewards);
+        points.setVisibility(p.rewards == null ? View.GONE : View.VISIBLE);
+        if (p.rewards != null) {
+            points.setText(String.valueOf(p.rewards.points()));
+            points.setContentDescription(p.rewards.points() + (p.rewards.points() == 1 ? " point" : " points"));
+        }
         if (!p.story.equals(story)) { story = p.story; tell(); }
         heading.setText(pictures.isEmpty() ? "Gallery" : "Gallery · " + pictures.size());
         adapter.notifyDataSetChanged();
@@ -474,6 +421,9 @@ public class CharacterActivity extends Activity {
     private void show(int index) {
         final Gallery from = gallery;
         viewer = new Viewer(this, new ArrayList<String>(pictures), index, "", new Viewer.Delete() {
+            /** A reward that is still in the extension's own folder isn't the gallery's to delete. */
+            @Override public boolean can(String path) { return from.pictures.contains(path); }
+
             @Override public void on(final String path) {
                 new AlertDialog.Builder(CharacterActivity.this).setMessage("Delete this picture? It is removed from the server too, and chats that show it lose it. This can't be undone.")
                         .setPositiveButton("Delete", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { viewer.close(); delete(from, path); } })
@@ -501,7 +451,30 @@ public class CharacterActivity extends Activity {
     // ---- The grid ----
 
     private static final class Tile extends ImageView {
-        Tile(Context c) { super(c); }
+        private final Paint shade = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Drawable heart;
+        private boolean reward;
+
+        Tile(Context c) {
+            super(c);
+            shade.setColor(0xB3121016);
+            heart = Ui.heart(c, 16);
+        }
+
+        void reward(boolean on) { if (reward == on) return; reward = on; invalidate(); }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            if (!reward) return;
+            // On a dark disc, so that it can be seen on any picture.
+            int r = Ui.dp(getContext(), 13), gap = Ui.dp(getContext(), 5), half = heart.getBounds().width() / 2;
+            float x = getWidth() - gap - r, y = gap + r;
+            c.drawCircle(x, y, r, shade);
+            c.save();
+            c.translate(x - half, y - half + Ui.dp(getContext(), 0.5f));
+            heart.draw(c);
+            c.restore();
+        }
 
         @Override protected void onMeasure(int w, int h) { super.onMeasure(w, w); }
     }
@@ -539,11 +512,13 @@ public class CharacterActivity extends Activity {
             }
             for (int k = 0; k < n; k++) {
                 final int at = i * n + k;
-                ImageView t = (ImageView) row.getChildAt(k);
+                Tile t = (Tile) row.getChildAt(k);
                 boolean used = at < pictures.size();
                 t.setVisibility(used ? View.VISIBLE : View.INVISIBLE);
                 if (!used) continue;
-                t.setContentDescription("Picture " + (at + 1) + " of " + pictures.size());
+                boolean reward = hearts.contains(pictures.get(at));
+                t.reward(reward);
+                t.setContentDescription((reward ? "Reward picture " : "Picture ") + (at + 1) + " of " + pictures.size());
                 t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (at < pictures.size()) show(at); } });
                 Images.show(t, Images.TILE, pictures.get(at));
             }

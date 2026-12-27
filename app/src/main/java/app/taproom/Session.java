@@ -240,7 +240,7 @@ final class Session {
     }
 
     /** The person's choice in this app, or else what SillyTavern is set to. */
-    /** The points with this character as text, or empty without the Character Rewards extension. */
+    /** The number of points with this character as text, or empty without the Character Rewards extension. */
     String points = "";
 
     private boolean automatic() { return Memory.on(setup) && App.notes().getBoolean("memoryAuto", Memory.automatic(setup)); }
