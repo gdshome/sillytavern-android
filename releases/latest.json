@@ -1,5 +1,5 @@
 {
- "code": 25,
- "version": "2.10",
- "what": "Shows reward notes and streaks, and lets you choose which characters may write first."
+ "code": 26,
+ "version": "2.11",
+ "what": "Lets you switch notifications off, for everything or for single characters."
 }
