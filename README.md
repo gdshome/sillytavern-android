@@ -46,6 +46,8 @@ Version 2.9 asks GitHub once a day for a newer version (`releases/latest.json`) 
 
 Version 2.10 brings the add-on plugins of Character Rewards into the app. Tapping the heart also shows the streak and leads to the reward notes, which can be added to the chat. The character's page has a setting for whether the character may write first (Character Messages plugin).
 
+Version 2.11 can switch notifications off, for everything in the settings or for one character with the bell on the character's page. The settings also have a list of all characters. While a reply is being written in the background, Android requires a silent notification, so that one stays.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

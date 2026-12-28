@@ -26,6 +26,7 @@ public final class Inbox extends JobService {
     private static final long OFTEN = 30 * 60 * 1000;
 
     @Override public boolean onStartJob(final JobParameters p) {
+        if (!Notices.on()) { jobs().cancel(JOB); return false; }
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 try { look(App.client(), true); } catch (IOException ignored) { } catch (RuntimeException ignored) { }
@@ -44,6 +45,15 @@ public final class Inbox extends JobService {
 
     private static long checked;
 
+    private static JobScheduler jobs() { return (JobScheduler) App.context().getSystemService(Context.JOB_SCHEDULER_SERVICE); }
+
+    /** After the switch for all notifications was used. Without notifications there is nothing to look for in the background. */
+    static void changed() {
+        if (!Notices.on()) { jobs().cancel(JOB); return; }
+        checked = 0;
+        check();
+    }
+
     /** Finds out whether the plugin is there, while the app is open anyway. */
     static void check() {
         if (App.vault().get("address").isEmpty() || checked != 0 && System.nanoTime() - checked < 600000000000L) return;
@@ -56,8 +66,8 @@ public final class Inbox extends JobService {
     private static void look(StClient client, boolean tell) throws IOException {
         List<JSONObject> all = Mail.waiting(client);
         App.notes().edit().putBoolean(key(client), all != null).apply();
-        JobScheduler jobs = (JobScheduler) App.context().getSystemService(Context.JOB_SCHEDULER_SERVICE);
-        if (all == null) { jobs.cancel(JOB); return; }
+        JobScheduler jobs = jobs();
+        if (all == null || !Notices.on()) { jobs.cancel(JOB); return; }
         if (!tell) {
             boolean there = false;
             for (JobInfo j : jobs.getAllPendingJobs()) if (j.getId() == JOB) there = true;
@@ -67,7 +77,8 @@ public final class Inbox extends JobService {
         }
         Set<String> told = new LinkedHashSet<String>(Arrays.asList(App.notes().getString("mailTold", "").split(",")));
         for (final JSONObject m : all) {
-            if (!told.add(J.str(m, "id"))) continue;
+            // One from a muted character isn't marked, so it is still told when the person switches that character on again. Until then it only shows in an open chat.
+            if (!Notices.muted(J.str(m, "avatar")) && !told.add(J.str(m, "id"))) continue;
             App.MAIN.post(new Runnable() {
                 @Override public void run() {
                     String avatar = J.str(m, "avatar");

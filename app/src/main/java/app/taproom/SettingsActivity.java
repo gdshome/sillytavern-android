@@ -66,6 +66,12 @@ public class SettingsActivity extends Activity {
         row("Your messages", "", Appearance.mine(), new Runnable() { @Override public void run() { Appearance.colours(a, "mine", "Your messages", build); } });
         row("Background", Appearance.backdropName(), 0, new Runnable() { @Override public void run() { Appearance.backdrops(a, build); } });
         row("Quick buttons", Appearance.quick() ? "Shown above the message box. Tap to hide them." : "Hidden. Tap to show them above the message box.", 0, new Runnable() { @Override public void run() { Appearance.flipQuick(); build(); } });
+        heading("Notifications");
+        final boolean on = Notices.on(), blocked = Notices.blocked();
+        row("Notifications", on ? "On, for replies, pictures and messages that characters write first. Tap to switch them all off." : "Off for all characters. Tap to switch them on.", 0, new Runnable() { @Override public void run() { Notices.flip(); build(); } });
+        if (on && blocked) row("Blocked by Android", "Android doesn't let Taproom show notifications. Tap to change that.", 0, new Runnable() { @Override public void run() { Notices.system(a); } });
+        int quiet = Notices.muted().size();
+        row("Notifications by character", quiet == 0 ? "On for every character" : quiet == 1 ? "Off for 1 character" : "Off for " + quiet + " characters", 0, new Runnable() { @Override public void run() { Characters.notices(a, build); } });
         heading("Privacy");
         row("App lock", Lock.summary(), 0, new Runnable() { @Override public void run() { Lock.settings(a); } });
         row("Clear saved copies", "Lists, chats and pictures that this phone keeps to open them faster. Nothing is removed from SillyTavern.", 0, new Runnable() {

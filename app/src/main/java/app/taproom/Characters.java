@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 import app.taproom.core.J;
 import app.taproom.core.StClient;
@@ -64,6 +66,40 @@ final class Characters {
                 List<Picker.Option> out = new ArrayList<Picker.Option>();
                 for (String[] c : all) { List<String> on = tags.of(c[0]); out.add(new Picker.Option(c[0], c[1], on.isEmpty() ? "No tags" : TextUtils.join(", ", on))); }
                 p.fill(out, out.isEmpty() ? "There are no characters yet." : "");
+            }
+        };
+    }
+
+    /** Who may show notifications. Only a change is saved, so characters that aren't in the list keep their setting. */
+    static void notices(final Activity a, final Runnable done) {
+        final Picker p = new Picker(a, "Notifications by character", "-", false, new Picker.Chosen() { @Override public void on(Picker.Option o) { } }).show();
+        new Load(a, p) {
+            @Override void got(final List<String[]> all, Tags tags) {
+                if (all.isEmpty()) { p.fill(new ArrayList<Picker.Option>(), "There are no characters yet."); return; }
+                p.close();
+                final Set<String> muted = Notices.muted();
+                String[] names = new String[all.size()];
+                final boolean[] ticks = new boolean[all.size()];
+                for (int i = 0; i < names.length; i++) { names[i] = all.get(i)[1]; ticks[i] = !muted.contains(all.get(i)[0]); }
+                final AlertDialog d = new AlertDialog.Builder(a).setTitle("Who may notify you?").setMultiChoiceItems(names, ticks, new DialogInterface.OnMultiChoiceClickListener() { @Override public void onClick(DialogInterface x, int i, boolean yes) { ticks[i] = yes; } })
+                        .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface x, int w) {
+                                List<String> on = new ArrayList<String>(), off = new ArrayList<String>();
+                                for (int i = 0; i < ticks.length; i++) (ticks[i] ? on : off).add(all.get(i)[0]);
+                                Notices.mute(on, false);
+                                Notices.mute(off, true);
+                                done.run();
+                            }
+                        }).setNegativeButton("Cancel", null).setNeutralButton("All or none", null).create();
+                d.show();
+                // Set by hand, so that the dialog stays open.
+                d.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean every = true;
+                        for (boolean t : ticks) every &= t;
+                        for (int i = 0; i < ticks.length; i++) { ticks[i] = !every; d.getListView().setItemChecked(i, !every); }
+                    }
+                });
             }
         };
     }

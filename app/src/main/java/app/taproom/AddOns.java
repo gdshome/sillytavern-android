@@ -163,7 +163,7 @@ final class AddOns {
                                 v.setEnabled(true);
                                 if (problem != null) { Toast.makeText(a, problem, Toast.LENGTH_LONG).show(); return; }
                                 d.dismiss();
-                                if (on.isChecked()) askToNotify(a);
+                                if (on.isChecked() && Notices.allowed(avatar)) askToNotify(a);
                                 done.run();
                             }
                         });

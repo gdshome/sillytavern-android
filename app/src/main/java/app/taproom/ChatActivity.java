@@ -483,7 +483,7 @@ public class ChatActivity extends Activity implements Session.Screen {
     /** Asks once for leave to show a notification when a reply finishes in the background. */
     private void askToNotify() {
         String p = "android.permission.POST_NOTIFICATIONS";
-        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED || App.notes().getBoolean("askedToNotify", false)) return;
+        if (!Notices.allowed(session.avatar) || Build.VERSION.SDK_INT < 33 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED || App.notes().getBoolean("askedToNotify", false)) return;
         App.notes().edit().putBoolean("askedToNotify", true).apply();
         requestPermissions(new String[]{p}, 1);
     }

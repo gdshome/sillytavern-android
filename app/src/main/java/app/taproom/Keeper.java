@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.service.notification.StatusBarNotification;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -59,6 +60,7 @@ public class Keeper extends Service {
 
     /** Tells the person about a reply that ended while its chat wasn't on the screen. */
     static void tell(Context c, Session s, String title, String text) {
+        if (!Notices.allowed(s.avatar)) return;
         // With the app lock on, names and messages stay inside the app.
         if (Lock.on()) { title = "New message"; text = "Unlock Taproom to read it."; }
         String line = text.replaceAll("[*#`\\s]+", " ").trim();
@@ -68,10 +70,17 @@ public class Keeper extends Service {
         Notification n = builder(c, REPLIES).setSmallIcon(R.drawable.ic_chat).setColor(Ui.FILLED).setContentTitle(title).setContentText(line)
                 .setStyle(new Notification.BigTextStyle().bigText(line)).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden)
                 .setContentIntent(open(c, s)).build();
-        try { manager(c).notify(id(s), n); } catch (RuntimeException ignored) { }
+        try { manager(c).notify(s.avatar, id(s), n); } catch (RuntimeException ignored) { }
     }
 
-    static void seen(Context c, Session s) { manager(c).cancel(id(s)); }
+    static void seen(Context c, Session s) { manager(c).cancel(s.avatar, id(s)); }
+
+    /** Takes away what is shown about a character, or about all with null. The one while a reply is being written stays, because Android ties it to the work. */
+    static void clear(Context c, String avatar) {
+        try {
+            for (StatusBarNotification n : manager(c).getActiveNotifications()) if (n.getTag() != null && (avatar == null || avatar.equals(n.getTag()))) manager(c).cancel(n.getTag(), n.getId());
+        } catch (RuntimeException ignored) { }
+    }
 
     private static int id(Session s) { int h = (s.avatar + "/" + s.file).hashCode(); return h == ONGOING ? 2 : h; }
 

@@ -34,6 +34,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -63,7 +64,7 @@ public class CharacterActivity extends Activity {
     private FrameLayout hero;
     private LinearLayout about, talks, mail;
     private List<Picker.Option> chats = new ArrayList<Picker.Option>();
-    private ImageButton star;
+    private ImageButton star, bell;
     private boolean favourite;
     private View startNew;
     private TextView heading, note, add, retry, points;
@@ -140,7 +141,7 @@ public class CharacterActivity extends Activity {
         points.setVisibility(View.GONE);
         points.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (rewards != null) progress(rewards); } });
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.dp(this, 48));
-        hp.setMargins(Ui.dp(this, 64), Ui.dp(this, 8), Ui.dp(this, 120), 0);
+        hp.setMargins(Ui.dp(this, 64), Ui.dp(this, 8), Ui.dp(this, 176), 0);
         body.addView(points, hp);
         star = Ui.icon(this, R.drawable.ic_star_off, "", Ui.TEXT);
         star.setBackground(Ui.press(this, Ui.round(this, 0xB3121016, 24), 24));
@@ -162,6 +163,20 @@ public class CharacterActivity extends Activity {
         FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48), Gravity.TOP | Gravity.END);
         ep.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 64), 0);
         body.addView(edit, ep);
+        bell = Ui.icon(this, R.drawable.ic_bell, "", Ui.TEXT);
+        bell.setBackground(Ui.press(this, Ui.round(this, 0xB3121016, 24), 24));
+        bell.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean mute = !Notices.muted(avatar);
+                Notices.mute(Collections.singleton(avatar), mute);
+                Notices.bell(bell, name, mute);
+                Toast.makeText(CharacterActivity.this, mute ? "No notifications from " + name + "." : Notices.on() ? "Notifications from " + name + " are on." : "On for " + name + ", but notifications are switched off for all characters in the settings.", mute || Notices.on() ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+            }
+        });
+        Notices.bell(bell, name, Notices.muted(avatar));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48), Gravity.TOP | Gravity.END);
+        lp.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 120), 0);
+        body.addView(bell, lp);
 
         LinearLayout page = Ui.column(this);
         page.addView(body, new LinearLayout.LayoutParams(Ui.FILL, 0, 1));
