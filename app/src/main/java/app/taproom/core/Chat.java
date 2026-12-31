@@ -230,6 +230,12 @@ public class Chat {
      * Asks the model for text. NORMAL adds a reply, SWIPE adds an alternative to the last one, CONTINUE lengthens it,
      * and IMPERSONATE only returns text. What arrived before a stop or a lost connection is kept.
      */
+    /** One of the levels of Length, and whether a reply that runs on anyway is ended. */
+    private int length;
+    private boolean stops;
+
+    public void length(int level, boolean stop) { length = level; stops = stop; }
+
     public String generate(final String type, Setup setup, StClient.Cancel cancel, final Progress progress) throws IOException {
         String no = setup.unsupported();
         if (no != null) throw new StException(no);
@@ -237,9 +243,23 @@ public class Chat {
         JSONObject persona = setup.persona(metadata());
         List<JSONObject> entries = Lore.entries(client, setup, character, metadata(), persona);
         Prompts p = new Prompts(setup, character, metadata(), messages, type, entries);
+        // "Continue" asks for more, so it doesn't get the instruction. The person's own message has no limit.
+        if (type.equals(Prompts.NORMAL) || type.equals(Prompts.SWIPE)) p.last(Length.instruction(length));
+        final int most = stops && !type.equals(Prompts.IMPERSONATE) ? length : 0;
+        JSONObject thinking = J.obj(setup.power, "reasoning");
+        final String opens = J.str(thinking, "prefix").trim(), closes = J.str(thinking, "suffix").trim();
         Replies replies = new Replies(setup.showsThoughts(), progress == null ? null : new Replies.Listener() {
             @Override public void onText(String text, String reasoning) { progress.onText(text, reasoning); }
-        });
+        }) {
+            @Override public void onData(String data, boolean streamed) throws IOException {
+                super.onData(data, streamed);
+                if (most == 0) return;
+                int cut = Length.cut(text, Length.start(text, opens, closes), most);
+                if (cut < 0) return;
+                text.setLength(cut);
+                throw new Length.Enough();
+            }
+        };
         String started = now();
         IOException lost = null;
         try {
@@ -250,6 +270,8 @@ public class Chat {
                 String prompt = p.textPrompt();
                 client.generate("/api/backends/text-completions/generate", Requests.text(setup, p, prompt), cancel, replies);
             }
+        } catch (Length.Enough e) {
+            // The connection is closed by now, which also stops the model.
         } catch (IOException e) {
             lost = e;
         }

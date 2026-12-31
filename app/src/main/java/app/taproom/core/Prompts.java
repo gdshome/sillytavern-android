@@ -158,6 +158,9 @@ public class Prompts {
     /** Applies the scripts for text that is stored. */
     String stored(String text, int placement, boolean edit) { return regex.run(text, placement, edit ? Regex.EDIT : Regex.STORE, Regex.NO_DEPTH); }
 
+    /** Adds an instruction below the last message. */
+    void last(String text) { add(1, 0, 0, text); }
+
     public String userName() { return name1; }
 
     private void add(int position, int depth, int role, String text) {

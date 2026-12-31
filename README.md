@@ -48,6 +48,8 @@ Version 2.10 brings the add-on plugins of Character Rewards into the app. Tappin
 
 Version 2.11 can switch notifications off, for everything in the settings or for one character with the bell on the character's page. The settings also have a list of all characters. While a reply is being written in the background, Android requires a silent notification, so that one stays.
 
+Version 2.12 has a slider for the length of a character's messages (chat menu, Message length). The app asks the AI for that length with each message, and ends a reply that runs on anyway after a full sentence. The choice is kept on the phone for each character and only counts for replies in Taproom.
+
 ## Set up the server
 
 1. In SillyTavern's `config.yaml`, set `listen: true`.

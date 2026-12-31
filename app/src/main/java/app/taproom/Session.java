@@ -298,6 +298,7 @@ final class Session {
 
     private void reply(final String type) throws IOException {
         display();
+        chat.length(Lengths.level(avatar), Lengths.stops(avatar));
         final String text = chat.generate(type, setup, cancel, new Chat.Progress() {
             private long last;
 
