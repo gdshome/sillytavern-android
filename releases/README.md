@@ -4,6 +4,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 
 | Version | Date | What changed | Source |
 |---|---|---|---|
+| [2.12](Taproom-2.12.apk) | 31 Dec 2026 | Lets you set how long each character's messages may be | [Code](https://github.com/gdshome/sillytavern-android/tree/3f98f9c44db8c3e72b7fd3d0f2846e88065a0dba) |
 | [2.11](Taproom-2.11.apk) | 28 Dec 2026 | Lets you switch notifications off, for everything or for single characters | [Code](https://github.com/gdshome/sillytavern-android/tree/a2f71f3152e2945599eaa1c7ce8e56307236e1f2) |
 | [2.10](Taproom-2.10.apk) | 27 Dec 2026 | Shows reward notes and streaks, and lets you choose which characters may write first | [Code](https://github.com/gdshome/sillytavern-android/tree/5e8068886706c5cc44d049476437a2ec6f43864f) |
 | [2.9](Taproom-2.9.apk) | 27 Dec 2026 | Tells you about new versions, shows how far the next reward is, and notifies you when a character writes first | [Code](https://github.com/gdshome/sillytavern-android/tree/bb91626df154e66e99e50ea58cc7a48769773038) |
@@ -34,6 +35,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 ## Checksums (SHA-256)
 
 ```
+298009c3a02651b9680233e82f0c9755a01524073cc781204b367dfe9235d711  Taproom-2.12.apk
 183ff31548cd16ce52ee476a84c61d0a0f97ce6dc94205d057776d86a5aaaa01  Taproom-2.11.apk
 a2ac70a6cfcadba37a64388312e244a5c802e4c050dbc759acdfe6a7a21d50d1  Taproom-2.10.apk
 b1e9b17603e7f4a26042cf7fe06fee4414e3b6c4dc5fde6c3e3c7f03731f05ab  Taproom-2.9.apk

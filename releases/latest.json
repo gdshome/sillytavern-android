@@ -1,5 +1,5 @@
 {
- "code": 26,
- "version": "2.11",
- "what": "Lets you switch notifications off, for everything or for single characters."
+ "code": 27,
+ "version": "2.12",
+ "what": "Lets you set how long each character's messages may be."
 }
