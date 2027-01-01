@@ -27,6 +27,20 @@ public final class Models {
         return out;
     }
 
+    /** A model's name without what follows the colon, such as "latest" or "8b". It is only for showing: the service needs the whole name. */
+    public static String shown(String model) {
+        int at = model.lastIndexOf(':');
+        // The colons in the names of OpenAI's fine-tuned models have another meaning.
+        return at > 0 && !model.startsWith("ft:") && model.substring(at + 1).matches("[\\w.-]+") ? model.substring(0, at) : model;
+    }
+
+    /** How to show this model in a list. Models that would look the same keep their whole names. */
+    public static String shown(String model, List<String> all) {
+        String name = shown(model);
+        for (String other : all) if (!other.equals(model) && shown(other).equals(name)) return model;
+        return name;
+    }
+
     static boolean fixed(Setup setup) { return setup.isChat() && FIXED.contains(setup.source()); }
 
     /** Asks the service itself. */

@@ -66,7 +66,7 @@ final class Switcher {
     private static void menu(final Activity a, final StClient client, final Setup s, final String locked, final Runnable changed) {
         final String persona = J.str(s.root, "user_avatar");
         List<Picker.Option> rows = new ArrayList<Picker.Option>();
-        rows.add(new Picker.Option("model", "Model", s.canChooseModel() ? s.model().isEmpty() ? "Chosen by " + s.source() : s.model() : "Your " + s.source() + " server uses the model it has loaded"));
+        rows.add(new Picker.Option("model", "Model", s.canChooseModel() ? s.model().isEmpty() ? "Chosen by " + s.source() : Models.shown(s.model()) : "Your " + s.source() + " server uses the model it has loaded"));
         rows.add(new Picker.Option("preset", "Preset", s.preset.isEmpty() ? "None" : s.preset));
         rows.add(new Picker.Option("persona", "Persona", J.str(s.persona(J.of("persona", locked)), "name")));
         final JSONObject mine = choices();
@@ -98,9 +98,9 @@ final class Switcher {
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 final List<Picker.Option> all = new ArrayList<Picker.Option>();
-                all.add(server(s.serverModel));
                 final List<String> names = Models.list(client, s);
-                for (String n : names) all.add(new Picker.Option(n, n, ""));
+                all.add(server(Models.shown(s.serverModel, names)));
+                for (String n : names) all.add(new Picker.Option(n, Models.shown(n, names), ""));
                 App.MAIN.post(new Runnable() {
                     @Override public void run() { if (p.open()) p.fill(all, names.isEmpty() ? "No list came from " + s.source() + ". You can type a model's name." : ""); }
                 });

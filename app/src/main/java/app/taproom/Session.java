@@ -15,6 +15,7 @@ import app.taproom.core.Chat;
 import app.taproom.core.Display;
 import app.taproom.core.J;
 import app.taproom.core.Memory;
+import app.taproom.core.Models;
 import app.taproom.core.Painter;
 import app.taproom.core.Prompts;
 import app.taproom.core.Setup;
@@ -156,7 +157,7 @@ final class Session {
         if (setup == null) return "";
         if (setup.unsupported() != null) return "API not supported";
         String name = chat == null ? "" : J.str(setup.persona(chat.metadata()), "name");
-        return (setup.model().isEmpty() ? setup.source() : setup.model()) + (name.isEmpty() ? "" : " · " + name);
+        return (setup.model().isEmpty() ? setup.source() : Models.shown(setup.model())) + (name.isEmpty() ? "" : " · " + name);
     }
 
     interface Branched { void to(String file); }

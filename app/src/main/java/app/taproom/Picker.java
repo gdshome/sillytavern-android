@@ -97,7 +97,7 @@ final class Picker {
         boolean exact = false;
         for (Option o : all) {
             if (o.value.equals(text)) exact = true;
-            if (q.isEmpty() || (o.title + "\n" + o.detail).toLowerCase(Locale.getDefault()).contains(q)) shown.add(o);
+            if (q.isEmpty() || (o.title + "\n" + o.detail + (typed ? "\n" + o.value : "")).toLowerCase(Locale.getDefault()).contains(q)) shown.add(o);
         }
         if (typed && !text.isEmpty() && !exact) shown.add(new Option(text, "Use “" + text + "”", ""));
         rows.notifyDataSetChanged();
