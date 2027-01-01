@@ -50,7 +50,7 @@ Version 2.11 can switch notifications off, for everything in the settings or for
 
 Version 2.12 has a slider for the length of a character's messages (chat menu, Message length). The app asks the AI for that length with each message, and ends a reply that runs on anyway after a full sentence. The choice is kept on the phone for each character and only counts for replies in Taproom.
 
-Version 2.13 shows a model's name without what follows the colon, such as `:latest`. In the list of models, those that only differ in that part keep their whole names.
+Since version 2.14, a model is shown by its name alone, without the place it came from, its author and its version: `hf.co/author/Model-GGUF:latest` is shown as `Model-GGUF`. When several models in the list have the same name, a line below it tells them apart. SillyTavern still gets the whole name.
 
 ## Set up the server
 

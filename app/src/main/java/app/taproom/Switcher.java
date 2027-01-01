@@ -98,9 +98,10 @@ final class Switcher {
         App.IO.execute(new Runnable() {
             @Override public void run() {
                 final List<Picker.Option> all = new ArrayList<Picker.Option>();
-                final List<String> names = Models.list(client, s);
-                all.add(server(Models.shown(s.serverModel, names)));
-                for (String n : names) all.add(new Picker.Option(n, Models.shown(n, names), ""));
+                final List<String> names = Models.sorted(Models.list(client, s));
+                String other = Models.difference(s.serverModel, names);
+                all.add(server(Models.shown(s.serverModel) + (other.isEmpty() ? "" : " (" + other + ")")));
+                for (String n : names) all.add(new Picker.Option(n, Models.shown(n), Models.difference(n, names)));
                 App.MAIN.post(new Runnable() {
                     @Override public void run() { if (p.open()) p.fill(all, names.isEmpty() ? "No list came from " + s.source() + ". You can type a model's name." : ""); }
                 });

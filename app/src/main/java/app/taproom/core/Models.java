@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /** Finds out which models can be chosen: from the service itself, or from the list in SillyTavern's own page. */
@@ -27,18 +28,39 @@ public final class Models {
         return out;
     }
 
-    /** A model's name without what follows the colon, such as "latest" or "8b". It is only for showing: the service needs the whole name. */
-    public static String shown(String model) {
+    /** Where the version starts, such as ":latest" or ":8b", or the name's end. */
+    private static int version(String model) {
         int at = model.lastIndexOf(':');
-        // The colons in the names of OpenAI's fine-tuned models have another meaning.
-        return at > 0 && !model.startsWith("ft:") && model.substring(at + 1).matches("[\\w.-]+") ? model.substring(0, at) : model;
+        return at > 0 && model.substring(at + 1).matches("[\\w.-]+") ? at : model.length();
     }
 
-    /** How to show this model in a list. Models that would look the same keep their whole names. */
-    public static String shown(String model, List<String> all) {
-        String name = shown(model);
-        for (String other : all) if (!other.equals(model) && shown(other).equals(name)) return model;
-        return name;
+    /** A model's name without its version, its author and the place it came from. It is only for showing: the service needs the whole name. */
+    public static String shown(String model) {
+        // OpenAI's fine-tuned models are named in another way.
+        if (model.startsWith("ft:")) return model;
+        int end = version(model), from = Math.max(model.lastIndexOf('/', end - 1), model.lastIndexOf('\\', end - 1)) + 1;
+        return from < end ? model.substring(from, end) : model;
+    }
+
+    /** What tells this model from others in the list that are shown with the same name, or empty when there are none. */
+    public static String difference(String model, List<String> all) {
+        String name = shown(model), version = model.substring(Math.min(version(model) + 1, model.length()));
+        boolean twin = false, clear = !version.isEmpty();
+        for (String other : all) {
+            if (other.equals(model) || !shown(other).equalsIgnoreCase(name)) continue;
+            twin = true;
+            if (other.substring(Math.min(version(other) + 1, other.length())).equalsIgnoreCase(version)) clear = false;
+        }
+        return !twin ? "" : clear ? version : model;
+    }
+
+    /** Sorts by the names that are shown. */
+    public static List<String> sorted(List<String> all) {
+        List<String> out = new ArrayList<String>(all);
+        Collections.sort(out, new Comparator<String>() {
+            @Override public int compare(String a, String b) { int c = shown(a).compareToIgnoreCase(shown(b)); return c != 0 ? c : a.compareToIgnoreCase(b); }
+        });
+        return out;
     }
 
     static boolean fixed(Setup setup) { return setup.isChat() && FIXED.contains(setup.source()); }
