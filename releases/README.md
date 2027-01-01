@@ -4,6 +4,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 
 | Version | Date | What changed | Source |
 |---|---|---|---|
+| [2.14](Taproom-2.14.apk) | 1 Jan 2027 | Shows models by their name alone, without the site and author | [Code](https://github.com/gdshome/sillytavern-android/tree/2ba7640397e152f2111d464e656d8005c0a42bca) |
 | [2.13](Taproom-2.13.apk) | 1 Jan 2027 | Shows model names without the version, such as :latest | [Code](https://github.com/gdshome/sillytavern-android/tree/f0021b7696c8ae70d24230a6d00ba9f7fc40116e) |
 | [2.12](Taproom-2.12.apk) | 31 Dec 2026 | Lets you set how long each character's messages may be | [Code](https://github.com/gdshome/sillytavern-android/tree/3f98f9c44db8c3e72b7fd3d0f2846e88065a0dba) |
 | [2.11](Taproom-2.11.apk) | 28 Dec 2026 | Lets you switch notifications off, for everything or for single characters | [Code](https://github.com/gdshome/sillytavern-android/tree/a2f71f3152e2945599eaa1c7ce8e56307236e1f2) |
@@ -36,6 +37,7 @@ To install one on a phone, tap its APK and then the download button. Newer versi
 ## Checksums (SHA-256)
 
 ```
+544452c938306291613edd763ba0868e62b54d70e6dcef75922ee8026e8c81ac  Taproom-2.14.apk
 5960f0512d736a2b2e77581f6a48b81c7faa459179aacccc2fc0cea4387a5d10  Taproom-2.13.apk
 298009c3a02651b9680233e82f0c9755a01524073cc781204b367dfe9235d711  Taproom-2.12.apk
 183ff31548cd16ce52ee476a84c61d0a0f97ce6dc94205d057776d86a5aaaa01  Taproom-2.11.apk

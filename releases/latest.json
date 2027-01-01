@@ -1,5 +1,5 @@
 {
- "code": 28,
- "version": "2.13",
- "what": "Shows model names without the version, such as :latest."
+ "code": 29,
+ "version": "2.14",
+ "what": "Shows models by their name alone, without the site and author."
 }
